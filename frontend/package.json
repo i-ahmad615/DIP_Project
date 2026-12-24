@@ -16,6 +16,7 @@
     "@mantine/hooks": "^9.9.2",
     "@mantine/notifications": "^9.9.2",
     "@tabler/icons-react": "^3.61.0",
+    "idb-keyval": "^6.3.0",
     "react": "^19.3.1",
     "react-compare-slider": "^4.0.0",
     "react-dom": "^19.3.1",

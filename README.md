@@ -52,8 +52,8 @@ own computer:
 
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
   smaller JPG copy. TIFF files over 4 MB must be converted first.
-- The server can restart or run in several copies at any time. The browser then sends
-  what is needed to make the images again, but reloading the page can clear them.
+- Several copies of the server can run at the same time, each with its own memory. When
+  a copy does not know an image, the browser sends what is needed to make it again.
 
 To put your own copy online, import the repository in Vercel and set the root
 directory to `backend`. No other settings are needed.
@@ -98,7 +98,9 @@ Good to know:
 - In the image information, *Contrast* is the standard deviation of the brightness.
 - Images are limited to 40 MB and 50 megapixels. 16-bit images are converted to 8-bit,
   and transparent areas become white.
-- Images are kept in memory only. They are gone when the server stops.
+- The server keeps images in memory only. The browser keeps the uploaded files, so that
+  the page can be reloaded. It deletes them when you remove the images, and clears
+  leftovers older than a day the next time the page is opened.
 
 ## Project structure
 

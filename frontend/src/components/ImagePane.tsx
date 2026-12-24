@@ -96,7 +96,7 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
           {lost === image.id ? (
             'This image is no longer on the server. Upload it again to continue.'
           ) : (
-            <Loader size="sm" aria-label="Loading image" />
+            <Loader size="sm" role="status" aria-label="Loading image" />
           )}
         </span>
       )}

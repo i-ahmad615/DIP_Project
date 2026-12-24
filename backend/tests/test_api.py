@@ -267,7 +267,9 @@ def test_the_built_interface_is_served(client):
 
 
 def available(client, *image_ids):
-    return client.post("/api/images/available", json=image_ids).json()
+    status = {i: client.get(f"/api/images/{i}/view").status_code for i in image_ids}
+    assert set(status.values()) <= {200, 410}
+    return [image_id for image_id in image_ids if status[image_id] == 200]
 
 
 def test_delete(client, gray):
@@ -275,7 +277,6 @@ def test_delete(client, gray):
     assert available(client, first, second, "missing") == [first, second]
     assert client.delete(f"/api/images/{first}").status_code == 204
     assert available(client, first, second) == [second]
-    assert client.get(f"/api/images/{first}/view").status_code == 410
 
 
 def test_other_images_cannot_be_listed(client, gray):

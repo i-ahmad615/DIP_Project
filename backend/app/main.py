@@ -177,12 +177,6 @@ def upload_image(file: UploadFile) -> dict:
     return store.add_all([_read_file(file)])[0].describe()
 
 
-@app.post("/api/images/available")
-def available_images(image_ids: list[str]) -> list[str]:
-    """Which of these are in memory, so a reloaded page knows what it can show."""
-    return [image_id for image_id in image_ids if store.get(image_id)]
-
-
 @app.post("/api/restore", status_code=204, dependencies=[Depends(restore)])
 def restore_images() -> None:
     """Only restore, for when the files are too large for a single request."""

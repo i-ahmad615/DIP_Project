@@ -83,14 +83,6 @@ async function sendAbout(
 export const listOperations = () => json<Operation[]>('/api/operations');
 export const listSamples = () => json<Sample[]>('/api/samples');
 
-/** Which of these images the server still has. */
-export const findAvailable = async (imageIds: string[]): Promise<string[]> =>
-  imageIds.length === 0 ? [] : json('/api/images/available', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(imageIds),
-  });
-
 /** Upload a file, or a smaller copy of it when the server cannot take it whole. */
 export async function uploadImage(original: File) {
   const reduced = requestLimit !== null && original.size > requestLimit;

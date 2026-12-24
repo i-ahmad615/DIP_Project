@@ -2,6 +2,7 @@ import { notifications } from '@mantine/notifications';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import * as api from './api/client';
+import { forget, isKnown, recall } from './api/history';
 import type { Condition, ImageInfo, Operation, Param, Params, Sample } from './api/types';
 
 /** How a result was made. */
@@ -123,20 +124,19 @@ export const useStore = create<State & Actions>()(
         start: async () => {
           set({ status: 'loading' });
           try {
-            const ids = get().entries.map((entry) => entry.image.id);
-            const [operations, samples, uploadLimit, available] = await Promise.all([
+            const [operations, samples, uploadLimit] = await Promise.all([
               api.listOperations(),
               api.listSamples(),
               api.loadLimit(),
-              api.findAvailable(ids),
+              recall(),
             ]);
-            // After a reload, keep only what the server still has.
-            const missing = ids.filter((id) => !available.includes(id));
+            const ids = get().entries.map((entry) => entry.image.id);
+            const missing = ids.filter((id) => !isKnown(id));
             set({ operations, samples, uploadLimit, status: 'ready', ...without(get(), missing) });
             if (missing.length > 0) {
               notifications.show({
                 title: 'Some images are gone',
-                message: 'The server no longer had them after the page was reloaded.',
+                message: 'The browser could not keep them when the page was reloaded.',
               });
             }
           } catch {
@@ -272,6 +272,7 @@ export const useStore = create<State & Actions>()(
 
         remove: (ids) => {
           set(without(get(), ids));
+          forget(ids, get().entries.map((entry) => entry.image.id));
           for (const id of ids) void api.deleteImage(id).catch(() => undefined);
         },
       };

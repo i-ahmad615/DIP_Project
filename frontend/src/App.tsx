@@ -86,7 +86,7 @@ export function App() {
   if (status === 'loading') {
     return (
       <div className={classes.message}>
-        <Loader aria-label="Loading" />
+        <Loader role="status" aria-label="Loading" />
       </div>
     );
   }
