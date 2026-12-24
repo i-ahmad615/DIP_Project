@@ -1,0 +1,273 @@
+"""The routes, from upload to download."""
+
+import io
+import re
+
+import cv2
+import numpy as np
+import pytest
+from PIL import Image
+
+from app import imaging, main
+from app.operations import OPERATIONS
+from app.store import ImageStore
+
+from .conftest import png
+
+
+def upload(client, data, name="photo.png"):
+    return client.post("/api/images", files={"file": (name, data)})
+
+
+def upload_id(client, image, name="photo.png"):
+    return upload(client, png(image), name).json()["image"]["id"]
+
+
+def pillow_file(image, file_format, **options):
+    buffer = io.BytesIO()
+    image.save(buffer, file_format, **options)
+    return buffer.getvalue()
+
+
+def decode(response):
+    return cv2.imdecode(np.frombuffer(response.content, np.uint8), cv2.IMREAD_UNCHANGED)
+
+
+# --- Upload and image information --------------------------------------------
+
+
+def test_image_information(client, color):
+    data = pillow_file(Image.fromarray(color[:, :, ::-1]), "PNG", dpi=(300, 300))
+    response = upload(client, data)
+    assert response.status_code == 201
+    info = response.json()["image"]
+    assert (info["width"], info["height"], info["channels"]) == (60, 41, 3)
+    assert (info["dpi"], info["format"], info["bit_depth"]) == ([300, 300], "PNG", 8)
+    assert info["size_bytes"] == len(data)
+    assert info["color_mode"] == "RGB color"
+
+
+def test_original_is_returned_unchanged(client, color):
+    image_id = upload_id(client, color)
+    assert np.array_equal(decode(client.get(f"/api/images/{image_id}/view")), color)
+
+
+@pytest.mark.parametrize("file_format", ["PNG", "JPEG", "BMP", "TIFF", "WEBP"])
+def test_readable_formats(client, color, file_format):
+    data = pillow_file(Image.fromarray(color), file_format)
+    assert upload(client, data).json()["image"]["format"] == file_format
+
+
+def test_grayscale_and_binary_files(client, gray):
+    info = upload(client, png(gray)).json()["image"]
+    assert (info["channels"], info["color_mode"]) == (1, "Grayscale")
+    one_bit = Image.fromarray(np.where(gray > 100, 255, 0).astype(np.uint8)).convert("1")
+    info = upload(client, pillow_file(one_bit, "PNG")).json()["image"]
+    assert (info["color_mode"], info["bit_depth"]) == ("Binary", 1)
+
+
+def test_phone_photos_are_turned_upright(client):
+    exif = Image.Exif()
+    exif[0x0112] = 6  # rotate 90 degrees
+    photo = pillow_file(Image.new("RGB", (40, 20)), "JPEG", exif=exif)
+    info = upload(client, photo).json()["image"]
+    assert (info["width"], info["height"]) == (20, 40)
+
+
+def test_transparent_areas_become_white(client):
+    data = pillow_file(Image.new("RGBA", (8, 8), (0, 0, 0, 0)), "PNG")
+    info = upload(client, data).json()["image"]
+    assert info["channels"] == 4
+    view = decode(client.get(f"/api/images/{info['id']}/view"))
+    assert view.shape == (8, 8, 3) and view.min() == 255
+
+
+def test_16_bit_images_are_scaled_down(client):
+    image = np.linspace(0, 65535, 256).astype(np.uint16).reshape(16, 16)
+    info = upload(client, png(image)).json()["image"]
+    assert info["bit_depth"] == 16
+    assert (info["statistics"]["min"], info["statistics"]["max"]) == (0, 255)
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b"", "empty"),
+        (b"not an image", "not a supported"),
+        (pillow_file(Image.new("L", (4, 4)), "GIF"), "Use a JPG"),
+        (png(np.zeros((50, 50), np.uint8))[:60], "damaged"),
+    ],
+)
+def test_bad_files_are_refused(client, data, message):
+    response = upload(client, data)
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+
+
+def test_too_many_pixels(client, monkeypatch, gray):
+    monkeypatch.setattr(imaging, "MAX_PIXELS", 100)
+    assert "megapixels" in upload(client, png(gray)).json()["detail"]
+
+
+def test_too_many_bytes(client, monkeypatch, gray):
+    monkeypatch.setattr(imaging, "MAX_UPLOAD_BYTES", 100)
+    assert "larger than" in upload(client, png(gray)).json()["detail"]
+
+
+@pytest.mark.parametrize("sample", main.SAMPLES)
+def test_samples(client, sample):
+    assert client.get(f"/api/samples/{sample}/view").status_code == 200
+    assert client.post(f"/api/samples/{sample}").status_code == 201
+
+
+def test_unknown_sample(client):
+    assert client.post("/api/samples/nothing").status_code == 404
+
+
+# --- Technique descriptions --------------------------------------------------
+
+
+def test_conditions_refer_to_existing_settings(client):
+    """The settings panel hides and shows controls based on these conditions."""
+    for operation in client.get("/api/operations").json():
+        allowed = {
+            param["name"]: [option["value"] for option in param["options"]]
+            if param["kind"] == "choice"
+            else [True, False]
+            for param in operation["params"]
+        }
+        conditions = list(operation["second_image_when"])
+        for param in operation["params"]:
+            conditions += param["when"]
+        for condition in conditions:
+            assert set(condition["values"]) <= set(allowed[condition["param"]])
+
+
+# --- Processing --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", OPERATIONS)
+def test_every_technique_runs(client, color, name):
+    image_id = upload_id(client, color)
+    body = {"operation": name, "image_id": image_id, "second_image_id": image_id}
+    response = client.post("/api/process", json=body)
+    assert response.status_code == 200, response.text
+    for output in response.json()["outputs"]:
+        assert client.get(f"/api/images/{output['image']['id']}/view").status_code == 200
+
+
+def test_a_result_can_be_processed_again(client, color):
+    first = {"operation": "grayscale", "image_id": upload_id(client, color)}
+    gray_id = client.post("/api/process", json=first).json()["outputs"][0]["image"]["id"]
+    second = {"operation": "sobel", "image_id": gray_id}
+    output = client.post("/api/process", json=second).json()["outputs"][0]["image"]
+    assert output["channels"] == 1
+    assert output["name"] == "photo-grayscale-sobel-combined"
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "message"),
+    [
+        ({"operation": "nothing"}, 404, "no such technique"),
+        ({"image_id": "missing"}, 404, "no longer in memory"),
+        ({"operation": "and"}, 422, "needs a second image"),
+        ({"params": {"size": 99}}, 422, "between 3 and 31"),
+        ({"params": {"size": "big"}}, 422, "must be a number"),
+        ({"params": {"size": True}}, 422, "must be a number"),
+        ({"params": {"color": "x"}}, 422, "Unknown setting"),
+        ({"operation": "sobel", "params": {"direction": "z"}}, 422, "unknown value"),
+        ({"operation": "binary", "params": {"invert": 1}}, 422, "on or off"),
+    ],
+)
+def test_bad_requests(client, gray, body, status, message):
+    request = {"operation": "mean_filter", "image_id": upload_id(client, gray)} | body
+    response = client.post("/api/process", json=request)
+    assert response.status_code == status
+    assert message in response.json()["detail"]
+
+
+def test_even_kernel_sizes_become_odd(client, gray):
+    request = {
+        "operation": "gaussian_filter",
+        "image_id": upload_id(client, gray),
+        "params": {"size": 6},
+    }
+    assert client.post("/api/process", json=request).json()["params"]["size"] % 2 == 1
+
+
+# --- Histogram, view, and download -------------------------------------------
+
+
+def test_histogram_counts_every_pixel(client, color, gray):
+    counts = client.get(f"/api/images/{upload_id(client, color)}/histogram").json()
+    assert set(counts) == {"gray", "red", "green", "blue"}
+    assert counts["red"] == np.bincount(color[:, :, 2].ravel(), minlength=256).tolist()
+    assert all(sum(values) == 41 * 60 for values in counts.values())
+    assert set(client.get(f"/api/images/{upload_id(client, gray)}/histogram").json()) == {"gray"}
+
+
+def test_reduced_view(client):
+    image_id = upload_id(client, np.zeros((100, 400), np.uint8))
+    assert decode(client.get(f"/api/images/{image_id}/view?size=200")).shape == (50, 200)
+    assert decode(client.get(f"/api/images/{image_id}/view?size=1000")).shape == (100, 400)
+
+
+@pytest.mark.parametrize("file_format", imaging.SAVE_FORMATS)
+def test_download(client, color, file_format):
+    image_id = upload_id(client, color, "my photo.v2.png")
+    response = client.get(f"/api/images/{image_id}/download?format={file_format}")
+    assert f"my%20photo.v2.{file_format}" in response.headers["content-disposition"]
+    saved = decode(response)
+    assert saved.shape == color.shape
+    if file_format != "jpg":
+        assert np.array_equal(saved, color)
+
+
+def test_result_names_keep_dots_and_other_alphabets(client, gray):
+    image_id = upload_id(client, gray, "تصویر.v2.png")
+    body = {"operation": "canny", "image_id": image_id}
+    image = client.post("/api/process", json=body).json()["outputs"][0]["image"]
+    assert image["name"] == "تصویر.v2-canny-edges"
+    header = client.get(f"/api/images/{image['id']}/download").headers["content-disposition"]
+    assert header.endswith(".v2-canny-edges.png")
+
+
+def test_unknown_download_format(client, gray):
+    response = client.get(f"/api/images/{upload_id(client, gray)}/download?format=exe")
+    assert response.status_code == 422
+
+
+def test_jpg_refuses_images_it_cannot_hold(client):
+    image_id = upload_id(client, np.zeros((2, 65600), np.uint8))
+    response = client.get(f"/api/images/{image_id}/download?format=jpg")
+    assert response.status_code == 422
+    assert "too large to save as JPG" in response.json()["detail"]
+
+
+# --- Interface ---------------------------------------------------------------
+
+
+def test_the_built_interface_is_served(client):
+    page = client.get("/")
+    assert page.status_code == 200
+    script = re.search(r'src="(/assets/[^"]+\.js)"', page.text).group(1)
+    assert client.get(script).headers["content-type"].startswith("text/javascript")
+
+
+# --- Memory ------------------------------------------------------------------
+
+
+def test_delete(client, gray):
+    image_id = upload_id(client, gray)
+    assert client.get("/api/images").json() == [image_id]
+    assert client.delete(f"/api/images/{image_id}").status_code == 204
+    assert client.get(f"/api/images/{image_id}/view").status_code == 404
+
+
+def test_unused_images_are_dropped_first(client, monkeypatch, gray):
+    monkeypatch.setattr(main, "store", ImageStore(limit_bytes=gray.nbytes * 2))
+    first, second = upload_id(client, gray), upload_id(client, gray)
+    client.get(f"/api/images/{first}/view")
+    response = upload(client, png(gray)).json()
+    assert response["dropped"] == [second]
+    assert client.get(f"/api/images/{first}/view").status_code == 200
