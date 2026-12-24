@@ -1,0 +1,50 @@
+:root {
+  --page: #f4f6f8;
+  --panel: #ffffff;
+  --mat: #e7eaee;
+  --line: #e1e5ea;
+  --line-strong: #cbd2da;
+  --ink: #1b2430;
+  --ink-soft: #55606e;
+  --accent: #2457c5;
+  --accent-soft: #eef3fd;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.muted {
+  color: var(--ink-soft);
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Disabled icon buttons stay flat instead of turning into gray blocks. */
+.mantine-ActionIcon-root:disabled {
+  background: transparent;
+  opacity: 0.45;
+}

@@ -1,0 +1,65 @@
+.pane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--mat);
+  user-select: none;
+}
+
+.pane[data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.pane[data-zoomed]:active {
+  cursor: grabbing;
+}
+
+.image {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+}
+
+.label {
+  position: absolute;
+  top: 10px;
+  max-width: calc(50% - 20px);
+  overflow: hidden;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 94%);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.label[data-side='left'] {
+  left: 10px;
+}
+
+.label[data-side='right'] {
+  right: 10px;
+}
+
+/* Appears only when loading takes long enough to notice. */
+.loading {
+  position: absolute;
+  display: grid;
+  animation: appear 0.15s 0.25s both;
+  inset: 0;
+  place-items: center;
+  pointer-events: none;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

@@ -1,0 +1,94 @@
+import { FileButton, Menu, ScrollArea, UnstyledButton } from '@mantine/core';
+import { IconCheck, IconSelector, IconUpload } from '@tabler/icons-react';
+import { useRef } from 'react';
+import { viewUrl } from '../api/client';
+import { findEntry, useStore } from '../store';
+import classes from './ImagePicker.module.css';
+import { ACCEPTED } from './UploadButton';
+
+interface Props {
+  label: string;
+  value: string | null;
+  onChange: (id: string) => void;
+  onUpload: (files: File[]) => void;
+  error?: string;
+}
+
+/** Chooses one of the uploaded images or results. */
+export function ImagePicker({ label, value, onChange, onUpload, error }: Props) {
+  const entries = useStore((state) => state.entries);
+  const selected = findEntry(entries, value);
+  const openFiles = useRef<() => void>(() => undefined);
+
+  return (
+    <div>
+      <div className={classes.label}>{label}</div>
+      <FileButton accept={ACCEPTED} onChange={(file) => file && onUpload([file])}>
+        {(props) => {
+          openFiles.current = props.onClick;
+          return null;
+        }}
+      </FileButton>
+      <Menu width="target" position="bottom-start" shadow="md">
+        <Menu.Target>
+          <UnstyledButton
+            className={classes.target}
+            data-error={error ? true : undefined}
+            aria-label={
+              selected
+                ? `${label}: ${selected.title} ${selected.image.width} × ${selected.image.height}`
+                : `${label}: Choose an image`
+            }
+          >
+            {selected ? (
+              <>
+                <img src={viewUrl(selected.image.id, 160)} alt="" className={classes.thumb} />
+                <span className={classes.text}>
+                  <span className="truncate">{selected.title}</span>{' '}
+                  <span className={`${classes.size} muted`}>
+                    {selected.image.width} × {selected.image.height}
+                  </span>
+                </span>
+              </>
+            ) : (
+              <span className={`${classes.text} muted`}>Choose an image</span>
+            )}
+            <IconSelector size={16} className="muted" />
+          </UnstyledButton>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <ScrollArea.Autosize mah={280} type="auto">
+            {entries.map((entry) => (
+              <Menu.Item
+                key={entry.image.id}
+                onClick={() => onChange(entry.image.id)}
+                leftSection={
+                  <img
+                    src={viewUrl(entry.image.id, 160)}
+                    alt=""
+                    className={classes.thumb}
+                    loading="lazy"
+                  />
+                }
+                rightSection={entry.image.id === value ? <IconCheck size={15} /> : null}
+              >
+                <span className={classes.option}>
+                  <span className="truncate">{entry.title}</span>
+                  <span className={`${classes.size} truncate muted`}>{entry.detail}</span>
+                </span>
+              </Menu.Item>
+            ))}
+          </ScrollArea.Autosize>
+          <Menu.Divider />
+          <Menu.Item
+            leftSection={<IconUpload size={15} />}
+            onClick={() => openFiles.current()}
+          >
+            Upload another image
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      {error && <p className={classes.error}>{error}</p>}
+    </div>
+  );
+}

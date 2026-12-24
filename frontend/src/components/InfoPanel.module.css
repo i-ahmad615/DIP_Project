@@ -1,0 +1,64 @@
+.panel {
+  padding: 14px 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.name {
+  margin: 2px 0 8px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.table th,
+.table td {
+  padding: 5px 0 5px 8px;
+  border-top: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.table thead th,
+.table thead td {
+  border-top: 0;
+}
+
+.table tbody th {
+  padding-left: 0;
+  color: var(--ink-soft);
+  font-weight: 400;
+  text-align: left;
+}
+
+.table td[data-changed] {
+  font-weight: 650;
+}
+
+.notes {
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 18px;
+  list-style: none;
+}
+
+.notes li + li {
+  margin-top: 4px;
+}
