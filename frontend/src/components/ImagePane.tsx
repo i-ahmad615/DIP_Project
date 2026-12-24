@@ -1,8 +1,8 @@
 import { Loader } from '@mantine/core';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { viewUrl } from '../api/client';
 import type { Entry } from '../store';
 import classes from './ImagePane.module.css';
+import { ServerImage } from './ServerImage';
 import { useSize, type ZoomControl } from './useZoom';
 
 const PREVIEW_SIZE = 1600;
@@ -57,12 +57,10 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
   // Load all pixels only when the reduced preview is no longer sharp enough.
   const longest = Math.max(image.width, image.height);
   const shown = Math.max(width, height) * window.devicePixelRatio;
-  const source =
-    longest <= PREVIEW_SIZE || shown > PREVIEW_SIZE * 1.25
-      ? viewUrl(image.id)
-      : viewUrl(image.id, PREVIEW_SIZE);
+  const reduced = longest > PREVIEW_SIZE && shown <= PREVIEW_SIZE * 1.25;
 
   const [loaded, setLoaded] = useState('');
+  const [lost, setLost] = useState('');
 
   return (
     <div
@@ -76,12 +74,14 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
       onDoubleClick={zoom.reset}
     >
       {size.width > 0 && (
-        <img
+        <ServerImage
           className={classes.image}
-          src={source}
+          imageId={image.id}
+          size={reduced ? PREVIEW_SIZE : undefined}
           alt={`${entry.title}${entry.detail ? `, ${entry.detail}` : ''}`}
           draggable={false}
           onLoad={() => setLoaded(image.id)}
+          onLost={() => setLost(image.id)}
           style={{
             width,
             height,
@@ -93,7 +93,11 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
       )}
       {loaded !== image.id && (
         <span className={classes.loading}>
-          <Loader size="sm" aria-label="Loading image" />
+          {lost === image.id ? (
+            'This image is no longer on the server. Upload it again to continue.'
+          ) : (
+            <Loader size="sm" aria-label="Loading image" />
+          )}
         </span>
       )}
       {label && (

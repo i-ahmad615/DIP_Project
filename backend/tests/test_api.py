@@ -1,6 +1,7 @@
 """The routes, from upload to download."""
 
 import io
+import json
 import re
 
 import cv2
@@ -20,7 +21,15 @@ def upload(client, data, name="photo.png"):
 
 
 def upload_id(client, image, name="photo.png"):
-    return upload(client, png(image), name).json()["image"]["id"]
+    return upload(client, png(image), name).json()["id"]
+
+
+def process(client, request, **form):
+    return client.post("/api/process", data={"request": json.dumps(request)}, **form)
+
+
+def first_id(response):
+    return response.json()["outputs"][0]["image"]["id"]
 
 
 def pillow_file(image, file_format, **options):
@@ -40,7 +49,7 @@ def test_image_information(client, color):
     data = pillow_file(Image.fromarray(color[:, :, ::-1]), "PNG", dpi=(300, 300))
     response = upload(client, data)
     assert response.status_code == 201
-    info = response.json()["image"]
+    info = response.json()
     assert (info["width"], info["height"], info["channels"]) == (60, 41, 3)
     assert (info["dpi"], info["format"], info["bit_depth"]) == ([300, 300], "PNG", 8)
     assert info["size_bytes"] == len(data)
@@ -55,14 +64,14 @@ def test_original_is_returned_unchanged(client, color):
 @pytest.mark.parametrize("file_format", ["PNG", "JPEG", "BMP", "TIFF", "WEBP"])
 def test_readable_formats(client, color, file_format):
     data = pillow_file(Image.fromarray(color), file_format)
-    assert upload(client, data).json()["image"]["format"] == file_format
+    assert upload(client, data).json()["format"] == file_format
 
 
 def test_grayscale_and_binary_files(client, gray):
-    info = upload(client, png(gray)).json()["image"]
+    info = upload(client, png(gray)).json()
     assert (info["channels"], info["color_mode"]) == (1, "Grayscale")
     one_bit = Image.fromarray(np.where(gray > 100, 255, 0).astype(np.uint8)).convert("1")
-    info = upload(client, pillow_file(one_bit, "PNG")).json()["image"]
+    info = upload(client, pillow_file(one_bit, "PNG")).json()
     assert (info["color_mode"], info["bit_depth"]) == ("Binary", 1)
 
 
@@ -70,13 +79,13 @@ def test_phone_photos_are_turned_upright(client):
     exif = Image.Exif()
     exif[0x0112] = 6  # rotate 90 degrees
     photo = pillow_file(Image.new("RGB", (40, 20)), "JPEG", exif=exif)
-    info = upload(client, photo).json()["image"]
+    info = upload(client, photo).json()
     assert (info["width"], info["height"]) == (20, 40)
 
 
 def test_transparent_areas_become_white(client):
     data = pillow_file(Image.new("RGBA", (8, 8), (0, 0, 0, 0)), "PNG")
-    info = upload(client, data).json()["image"]
+    info = upload(client, data).json()
     assert info["channels"] == 4
     view = decode(client.get(f"/api/images/{info['id']}/view"))
     assert view.shape == (8, 8, 3) and view.min() == 255
@@ -84,7 +93,7 @@ def test_transparent_areas_become_white(client):
 
 def test_16_bit_images_are_scaled_down(client):
     image = np.linspace(0, 65535, 256).astype(np.uint16).reshape(16, 16)
-    info = upload(client, png(image)).json()["image"]
+    info = upload(client, png(image)).json()
     assert info["bit_depth"] == 16
     assert (info["statistics"]["min"], info["statistics"]["max"]) == (0, 255)
 
@@ -150,7 +159,7 @@ def test_conditions_refer_to_existing_settings(client):
 def test_every_technique_runs(client, color, name):
     image_id = upload_id(client, color)
     body = {"operation": name, "image_id": image_id, "second_image_id": image_id}
-    response = client.post("/api/process", json=body)
+    response = process(client, body)
     assert response.status_code == 200, response.text
     for output in response.json()["outputs"]:
         assert client.get(f"/api/images/{output['image']['id']}/view").status_code == 200
@@ -158,9 +167,9 @@ def test_every_technique_runs(client, color, name):
 
 def test_a_result_can_be_processed_again(client, color):
     first = {"operation": "grayscale", "image_id": upload_id(client, color)}
-    gray_id = client.post("/api/process", json=first).json()["outputs"][0]["image"]["id"]
+    gray_id = first_id(process(client, first))
     second = {"operation": "sobel", "image_id": gray_id}
-    output = client.post("/api/process", json=second).json()["outputs"][0]["image"]
+    output = process(client, second).json()["outputs"][0]["image"]
     assert output["channels"] == 1
     assert output["name"] == "photo-grayscale-sobel-combined"
 
@@ -169,7 +178,7 @@ def test_a_result_can_be_processed_again(client, color):
     ("body", "status", "message"),
     [
         ({"operation": "nothing"}, 404, "no such technique"),
-        ({"image_id": "missing"}, 404, "no longer in memory"),
+        ({"image_id": "missing"}, 410, "no longer in memory"),
         ({"operation": "and"}, 422, "needs a second image"),
         ({"params": {"size": 99}}, 422, "between 3 and 31"),
         ({"params": {"size": "big"}}, 422, "must be a number"),
@@ -181,7 +190,7 @@ def test_a_result_can_be_processed_again(client, color):
 )
 def test_bad_requests(client, gray, body, status, message):
     request = {"operation": "mean_filter", "image_id": upload_id(client, gray)} | body
-    response = client.post("/api/process", json=request)
+    response = process(client, request)
     assert response.status_code == status
     assert message in response.json()["detail"]
 
@@ -192,7 +201,7 @@ def test_even_kernel_sizes_become_odd(client, gray):
         "image_id": upload_id(client, gray),
         "params": {"size": 6},
     }
-    assert client.post("/api/process", json=request).json()["params"]["size"] % 2 == 1
+    assert process(client, request).json()["params"]["size"] % 2 == 1
 
 
 # --- Histogram, view, and download -------------------------------------------
@@ -226,7 +235,7 @@ def test_download(client, color, file_format):
 def test_result_names_keep_dots_and_other_alphabets(client, gray):
     image_id = upload_id(client, gray, "تصویر.v2.png")
     body = {"operation": "canny", "image_id": image_id}
-    image = client.post("/api/process", json=body).json()["outputs"][0]["image"]
+    image = process(client, body).json()["outputs"][0]["image"]
     assert image["name"] == "تصویر.v2-canny-edges"
     header = client.get(f"/api/images/{image['id']}/download").headers["content-disposition"]
     assert header.endswith(".v2-canny-edges.png")
@@ -257,17 +266,128 @@ def test_the_built_interface_is_served(client):
 # --- Memory ------------------------------------------------------------------
 
 
+def available(client, *image_ids):
+    return client.post("/api/images/available", json=image_ids).json()
+
+
 def test_delete(client, gray):
-    image_id = upload_id(client, gray)
-    assert client.get("/api/images").json() == [image_id]
-    assert client.delete(f"/api/images/{image_id}").status_code == 204
-    assert client.get(f"/api/images/{image_id}/view").status_code == 404
+    first, second = upload_id(client, gray), upload_id(client, gray)
+    assert available(client, first, second, "missing") == [first, second]
+    assert client.delete(f"/api/images/{first}").status_code == 204
+    assert available(client, first, second) == [second]
+    assert client.get(f"/api/images/{first}/view").status_code == 410
+
+
+def test_other_images_cannot_be_listed(client, gray):
+    upload_id(client, gray)
+    assert client.get("/api/images").status_code == 404
 
 
 def test_unused_images_are_dropped_first(client, monkeypatch, gray):
-    monkeypatch.setattr(main, "store", ImageStore(limit_bytes=gray.nbytes * 2))
+    monkeypatch.setattr(main, "store", ImageStore(gray.nbytes * 2))
     first, second = upload_id(client, gray), upload_id(client, gray)
     client.get(f"/api/images/{first}/view")
-    response = upload(client, png(gray)).json()
-    assert response["dropped"] == [second]
-    assert client.get(f"/api/images/{first}/view").status_code == 200
+    third = upload_id(client, gray)
+    assert available(client, first, second, third) == [first, third]
+
+
+# --- Restoring images on another copy of the server --------------------------
+
+
+@pytest.fixture
+def switch_server(monkeypatch):
+    """Continue on a copy of the server that has seen none of the images."""
+    return lambda: monkeypatch.setattr(main, "store", ImageStore(main.MEMORY_LIMIT))
+
+
+def as_form(steps):
+    return json.dumps({"steps": steps})
+
+
+def test_a_result_is_restored_from_its_steps(client, color, gray, switch_server):
+    photo, other = png(color), png(gray)
+    photo_id = upload(client, photo, "a.png").json()["id"]
+    other_id = upload(client, other, "b.png").json()["id"]
+    blur = {"operation": "gaussian_filter", "image_id": photo_id, "params": {"size": 9}}
+    blur_id = first_id(process(client, blur))
+    add = {"operation": "add", "image_id": blur_id, "second_image_id": other_id}
+    add_response = process(client, add)
+    add_id = first_id(add_response)
+    address = f"/api/images/{add_id}"
+    before = client.get(f"{address}/view").content
+    histogram = client.get(f"{address}/histogram").json()
+
+    history = [
+        {"image_ids": [photo_id]},
+        {"image_ids": [blur_id], "process": blur},
+        {"image_ids": [other_id]},
+        {"image_ids": [add_id], "process": add},
+    ]
+    form = {
+        "data": {"history": as_form(history)},
+        "files": [("files", ("a.png", photo)), ("files", ("b.png", other))],
+    }
+    switch_server()
+    assert client.get(f"{address}/view").status_code == 410
+    assert client.post(f"{address}/view", **form).content == before
+    assert client.get(f"{address}/view").content == before
+
+    switch_server()
+    assert client.post(f"{address}/histogram", **form).json() == histogram
+    switch_server()
+    saved = client.post(f"{address}/download?format=bmp", **form)
+    assert "a-gaussian" in saved.headers["content-disposition"]
+
+    switch_server()
+    assert process(client, add).status_code == 410
+    form["data"]["request"] = json.dumps(add)
+    again = client.post("/api/process", **form).json()["outputs"][0]["image"]
+    first = add_response.json()["outputs"][0]["image"]
+    assert again["id"] != first["id"]
+    assert again | {"id": ""} == first | {"id": ""}
+
+
+def test_all_results_of_a_step_are_restored(client, switch_server):
+    sample_id = client.post("/api/samples/coffee").json()["id"]
+    request = {"operation": "rgb_channels", "image_id": sample_id}
+    ids = [item["image"]["id"] for item in process(client, request).json()["outputs"]]
+    views = [client.get(f"/api/images/{image_id}/view").content for image_id in ids]
+    history = [
+        {"image_ids": [sample_id], "sample": "coffee"},
+        {"image_ids": ids, "process": request},
+    ]
+    switch_server()
+    response = client.post("/api/restore", data={"history": as_form(history)})
+    assert response.status_code == 204
+    assert views == [client.get(f"/api/images/{image_id}/view").content for image_id in ids]
+
+
+@pytest.mark.parametrize(
+    ("history", "status"),
+    [
+        ([{"image_ids": ["0" * 32]}], 422),
+        ([{"image_ids": ["not an id"], "sample": "coffee"}], 422),
+        ([{"image_ids": ["0" * 32], "sample": "../main"}], 404),
+        (
+            [
+                {
+                    "image_ids": ["1" * 32],
+                    "process": {"operation": "not", "image_id": "0" * 32},
+                }
+            ],
+            410,
+        ),
+    ],
+)
+def test_incomplete_history(client, history, status):
+    response = client.post("/api/restore", data={"history": as_form(history)})
+    assert response.status_code == status
+
+
+def test_large_images_are_sent_in_pieces(client):
+    """Vercel refuses a response over 4.5 MB unless it is sent in pieces."""
+    noise = np.random.default_rng(9).integers(0, 256, (1500, 1500, 3), dtype=np.uint8)
+    response = client.get(f"/api/images/{upload_id(client, noise)}/view")
+    assert len(response.content) > 4_500_000
+    assert "content-length" not in response.headers
+    assert np.array_equal(decode(response), noise)

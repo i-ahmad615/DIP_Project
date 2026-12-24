@@ -67,9 +67,11 @@ export interface Sample {
   name: string;
 }
 
-export interface UploadResponse {
-  image: ImageInfo;
-  dropped: string[];
+export interface ProcessRequest {
+  operation: string;
+  image_id: string;
+  second_image_id: string | null;
+  params: Params;
 }
 
 export interface ProcessResponse {
@@ -77,7 +79,6 @@ export interface ProcessResponse {
   notes: string[];
   params: Params;
   elapsed_ms: number;
-  dropped: string[];
 }
 
 export type Channel = 'gray' | 'red' | 'green' | 'blue';

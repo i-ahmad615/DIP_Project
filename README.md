@@ -44,6 +44,20 @@ interface is included.
 The browser opens at http://127.0.0.1:8000. If that port is in use, choose
 another one with `python run.py --port 8080`.
 
+## Online version
+
+The application is also online at **https://image-enhancement-system-psi.vercel.app**.
+Every push to the `main` branch updates it. Two things differ from running it on your
+own computer:
+
+- A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
+  smaller JPG copy. TIFF files over 4 MB must be converted first.
+- The server can restart or run in several copies at any time. The browser then sends
+  what is needed to make the images again, but reloading the page can clear them.
+
+To put your own copy online, import the repository in Vercel and set the root
+directory to `backend`. No other settings are needed.
+
 ## How to use it
 
 1. Upload an image or open a sample.
@@ -99,6 +113,7 @@ backend/
     samples/                sample images
     static/                 built interface (generated)
   tests/                    tests for the techniques and the routes
+  vercel.json               settings for the online version
 frontend/
   src/
     App.tsx                 page layout

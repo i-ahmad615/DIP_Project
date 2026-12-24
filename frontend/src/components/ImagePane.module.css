@@ -54,7 +54,10 @@
   display: grid;
   animation: appear 0.15s 0.25s both;
   inset: 0;
+  padding: 24px;
   place-items: center;
+  color: var(--ink-soft);
+  text-align: center;
   pointer-events: none;
 }
 

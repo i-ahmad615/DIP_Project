@@ -11,6 +11,7 @@ export function EmptyState() {
   const samples = useStore((state) => state.samples);
   const uploading = useStore((state) => state.uploading);
   const upload = useStore((state) => state.upload);
+  const limit = useStore((state) => state.uploadLimit);
   const openSample = useStore((state) => state.openSample);
 
   return (
@@ -27,6 +28,8 @@ export function EmptyState() {
         <h2>Start with an image</h2>
         <p className="muted">
           Drop a photo here or choose a file. JPG, PNG, BMP, TIFF, and WebP, up to 40 MB.
+          {limit !== null &&
+            ` Files over ${Math.floor(limit / 1_000_000)} MB are uploaded as a smaller JPG copy.`}
         </p>
         <UploadButton />
       </Dropzone>

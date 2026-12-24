@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import mimetypes
+import os
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
 
 import cv2
-from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, Json
 
 from . import imaging
 from .operations import OPERATIONS, OperationError
-from .store import ImageStore, StoredImage
+from .store import ImageStore, NewImage, StoredImage
 
 APP_DIR = Path(__file__).resolve().parent
 SAMPLES_DIR = APP_DIR / "samples"
@@ -41,8 +44,13 @@ for suffix, media_type in {
 }.items():
     mimetypes.add_type(media_type, suffix)
 
+# Vercel refuses requests over 4.5 MB, and its servers have 2 GB of memory.
+ON_VERCEL = "VERCEL" in os.environ
+MAX_REQUEST_FILES = 4_300_000 if ON_VERCEL else None
+MEMORY_LIMIT = (512 if ON_VERCEL else 1024) * 1024 * 1024
+
 app = FastAPI(title="Digital Image Enhancement and Analysis System")
-store = ImageStore()
+store = ImageStore(MEMORY_LIMIT)
 
 
 class ProcessRequest(BaseModel):
@@ -52,11 +60,50 @@ class ProcessRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class Step(BaseModel):
+    """Where some images came from: a sample, a technique, or else an uploaded file."""
+
+    image_ids: list[Annotated[str, Field(pattern="^[0-9a-f]{32}$")]]
+    sample: str | None = None
+    process: ProcessRequest | None = None
+
+
+class History(BaseModel):
+    steps: list[Step]
+
+
+def restore(
+    history: Annotated[Json[History] | None, Form()] = None,
+    files: Annotated[list[UploadFile] | None, File()] = None,
+) -> None:
+    """Make images again that this server does not have.
+
+    Online, several copies of the server can run, each with its own memory. When
+    a copy is asked about an image it does not know, it answers with status 410.
+    The browser then repeats the request with the steps that led to the image,
+    oldest first, and the files for the steps that were uploads.
+    """
+    uploads = iter(files or [])
+    for step in history.steps if history else []:
+        file = None if step.sample or step.process else next(uploads, None)
+        if all(store.get(image_id) for image_id in step.image_ids):
+            continue
+        if step.process:
+            images = _run(step.process).images
+        elif step.sample:
+            images = [_read_upload(f"{step.sample}.png", _read_sample(step.sample))]
+        elif file:
+            images = [_read_file(file)]
+        else:
+            raise HTTPException(422, "A file is missing from the request.")
+        store.add_all(images, step.image_ids)
+
+
 def _find(image_id: str) -> StoredImage:
     image = store.get(image_id)
     if image is None:
         raise HTTPException(
-            404, "This image is no longer in memory. Upload it again to continue."
+            410, "This image is no longer in memory. Upload it again to continue."
         )
     return image
 
@@ -71,13 +118,31 @@ def _base_name(image: StoredImage) -> str:
     return name[-120:] or "image"
 
 
-def _add_upload(name: str, data: bytes) -> dict:
+def _read_upload(name: str, data: bytes) -> NewImage:
     try:
         pixels, info = imaging.read_image(data)
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
-    images, dropped = store.add_all([(name, pixels, info)])
-    return {"image": images[0].describe(), "dropped": dropped}
+    return name, pixels, info
+
+
+def _read_file(file: UploadFile) -> NewImage:
+    # Read one byte past the limit so an oversized file is noticed but not loaded.
+    data = file.file.read(imaging.MAX_UPLOAD_BYTES + 1)
+    return _read_upload(Path(file.filename or "image").name, data)
+
+
+def _send(data: bytes, media_type: str, headers: dict[str, str]) -> StreamingResponse:
+    """Send in pieces, because Vercel refuses larger responses sent as a whole."""
+    size = 256 * 1024
+    pieces = (data[start : start + size] for start in range(0, len(data), size))
+    return StreamingResponse(pieces, media_type=media_type, headers=headers)
+
+
+@app.get("/api/limits")
+def limits() -> dict[str, int | None]:
+    """The most bytes of files that one request may carry."""
+    return {"request_files": MAX_REQUEST_FILES}
 
 
 @app.get("/api/operations")
@@ -97,7 +162,8 @@ def view_sample(sample_id: str) -> Response:
 
 @app.post("/api/samples/{sample_id}", status_code=201)
 def open_sample(sample_id: str) -> dict:
-    return _add_upload(f"{sample_id}.png", _read_sample(sample_id))
+    image = _read_upload(f"{sample_id}.png", _read_sample(sample_id))
+    return store.add_all([image])[0].describe()
 
 
 def _read_sample(sample_id: str) -> bytes:
@@ -106,17 +172,20 @@ def _read_sample(sample_id: str) -> bytes:
     return (SAMPLES_DIR / f"{sample_id}.png").read_bytes()
 
 
-@app.get("/api/images")
-def list_images() -> list[str]:
-    """Ids still in memory, so a reloaded page knows what it can still show."""
-    return store.ids()
-
-
 @app.post("/api/images", status_code=201)
 def upload_image(file: UploadFile) -> dict:
-    # Read one byte past the limit so an oversized file is noticed but not loaded.
-    data = file.file.read(imaging.MAX_UPLOAD_BYTES + 1)
-    return _add_upload(Path(file.filename or "image").name, data)
+    return store.add_all([_read_file(file)])[0].describe()
+
+
+@app.post("/api/images/available")
+def available_images(image_ids: list[str]) -> list[str]:
+    """Which of these are in memory, so a reloaded page knows what it can show."""
+    return [image_id for image_id in image_ids if store.get(image_id)]
+
+
+@app.post("/api/restore", status_code=204, dependencies=[Depends(restore)])
+def restore_images() -> None:
+    """Only restore, for when the files are too large for a single request."""
 
 
 @app.delete("/api/images/{image_id}", status_code=204)
@@ -125,6 +194,7 @@ def delete_image(image_id: str) -> None:
 
 
 @app.get("/api/images/{image_id}/view")
+@app.post("/api/images/{image_id}/view", dependencies=[Depends(restore)])
 def view_image(
     image_id: str, size: Annotated[int | None, Query(ge=32, le=4096)] = None
 ) -> Response:
@@ -132,15 +202,17 @@ def view_image(
         data = _find(image_id).view(size)
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
-    return Response(data, media_type="image/png", headers=CACHE)
+    return _send(data, "image/png", CACHE)
 
 
 @app.get("/api/images/{image_id}/histogram")
+@app.post("/api/images/{image_id}/histogram", dependencies=[Depends(restore)])
 def image_histogram(image_id: str) -> dict[str, list[int]]:
     return imaging.histogram(_find(image_id).pixels)
 
 
 @app.get("/api/images/{image_id}/download")
+@app.post("/api/images/{image_id}/download", dependencies=[Depends(restore)])
 def download_image(
     image_id: str,
     format: str = "png",
@@ -153,15 +225,20 @@ def download_image(
         raise HTTPException(422, str(error)) from error
     extension, media_type = imaging.SAVE_FORMATS[format]
     filename = quote(f"{_base_name(image)}{extension}", safe="")
-    return Response(
-        data,
-        media_type=media_type,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
-    )
+    disposition = f"attachment; filename*=UTF-8''{filename}"
+    return _send(data, media_type, {"Content-Disposition": disposition})
 
 
-@app.post("/api/process")
-def process(request: ProcessRequest) -> dict:
+@dataclass(frozen=True)
+class Run:
+    images: list[NewImage]
+    labels: list[str]
+    notes: list[str]
+    params: dict[str, Any]
+    elapsed_ms: float
+
+
+def _run(request: ProcessRequest) -> Run:
     operation = OPERATIONS.get(request.operation)
     if operation is None:
         raise HTTPException(404, "There is no such technique.")
@@ -185,21 +262,29 @@ def process(request: ProcessRequest) -> dict:
         ) from error
 
     base = _base_name(image)
-    images, dropped = store.add_all(
-        [
-            (f"{base}-{_slug(label)}", pixels, None)
-            for label, pixels in result.images
-        ]
+    return Run(
+        images=[
+            (f"{base}-{_slug(label)}", pixels, None) for label, pixels in result.images
+        ],
+        labels=[label for label, _ in result.images],
+        notes=result.notes,
+        params=params,
+        elapsed_ms=round(elapsed, 1),
     )
+
+
+@app.post("/api/process", dependencies=[Depends(restore)])
+def process(request: Annotated[Json[ProcessRequest], Form()]) -> dict:
+    run = _run(request)
+    images = store.add_all(run.images)
     return {
         "outputs": [
-            {"label": label, "image": stored.describe()}
-            for (label, _), stored in zip(result.images, images)
+            {"label": label, "image": image.describe()}
+            for label, image in zip(run.labels, images)
         ],
-        "notes": result.notes,
-        "params": params,
-        "elapsed_ms": round(elapsed, 1),
-        "dropped": dropped,
+        "notes": run.notes,
+        "params": run.params,
+        "elapsed_ms": run.elapsed_ms,
     }
 
 

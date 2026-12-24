@@ -1,9 +1,9 @@
 import { FileButton, Menu, ScrollArea, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconSelector, IconUpload } from '@tabler/icons-react';
 import { useRef } from 'react';
-import { viewUrl } from '../api/client';
 import { findEntry, useStore } from '../store';
 import classes from './ImagePicker.module.css';
+import { ServerImage } from './ServerImage';
 import { ACCEPTED } from './UploadButton';
 
 interface Props {
@@ -42,7 +42,7 @@ export function ImagePicker({ label, value, onChange, onUpload, error }: Props) 
           >
             {selected ? (
               <>
-                <img src={viewUrl(selected.image.id, 160)} alt="" className={classes.thumb} />
+                <ServerImage imageId={selected.image.id} size={160} alt="" className={classes.thumb} />
                 <span className={classes.text}>
                   <span className="truncate">{selected.title}</span>{' '}
                   <span className={`${classes.size} muted`}>
@@ -63,8 +63,9 @@ export function ImagePicker({ label, value, onChange, onUpload, error }: Props) 
                 key={entry.image.id}
                 onClick={() => onChange(entry.image.id)}
                 leftSection={
-                  <img
-                    src={viewUrl(entry.image.id, 160)}
+                  <ServerImage
+                    imageId={entry.image.id}
+                    size={160}
                     alt=""
                     className={classes.thumb}
                     loading="lazy"

@@ -11,7 +11,8 @@ import numpy as np
 
 from . import imaging
 
-DEFAULT_LIMIT_BYTES = 1024 * 1024 * 1024
+# Name, pixels, and what the uploaded file said about itself.
+NewImage = tuple[str, np.ndarray, imaging.FileInfo | None]
 
 
 @dataclass
@@ -53,18 +54,18 @@ class StoredImage:
 class ImageStore:
     """Drops the images that were unused for longest once the limit is reached."""
 
-    def __init__(self, limit_bytes: int = DEFAULT_LIMIT_BYTES) -> None:
+    def __init__(self, limit_bytes: int) -> None:
         self._limit = limit_bytes
         self._images: OrderedDict[str, StoredImage] = OrderedDict()
         self._lock = threading.Lock()
 
     def add_all(
-        self, items: list[tuple[str, np.ndarray, imaging.FileInfo | None]]
-    ) -> tuple[list[StoredImage], list[str]]:
-        """Store images together. Returns them and the ids that were dropped."""
-        added = [StoredImage(uuid.uuid4().hex, *item) for item in items]
+        self, items: list[NewImage], image_ids: list[str] | None = None
+    ) -> list[StoredImage]:
+        """Store images together, under new ids unless some are given."""
+        ids = image_ids or [uuid.uuid4().hex for _ in items]
+        added = [StoredImage(image_id, *item) for image_id, item in zip(ids, items)]
         keep = {image.id for image in added}
-        dropped: list[str] = []
         with self._lock:
             for image in added:
                 self._images[image.id] = image
@@ -74,8 +75,7 @@ class ImageStore:
                     break
                 if image_id not in keep:
                     used -= self._images.pop(image_id).pixels.nbytes
-                    dropped.append(image_id)
-        return added, dropped
+        return added
 
     def get(self, image_id: str) -> StoredImage | None:
         with self._lock:
@@ -83,10 +83,6 @@ class ImageStore:
             if image is not None:
                 self._images.move_to_end(image_id)
             return image
-
-    def ids(self) -> list[str]:
-        with self._lock:
-            return list(self._images)
 
     def remove(self, image_id: str) -> None:
         with self._lock:

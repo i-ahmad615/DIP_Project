@@ -74,9 +74,10 @@ export function App() {
   if (status === 'offline') {
     return (
       <div className={classes.message}>
-        <h1>The Python server is not running</h1>
+        <h1>The server is not responding</h1>
         <p className="muted">
-          Start it with <code>python run.py</code> in the project folder, then try again.
+          Try again in a moment. If the application runs on your own computer, start it
+          with <code>python run.py</code> in the project folder.
         </p>
         <Button onClick={() => void start()}>Try again</Button>
       </div>

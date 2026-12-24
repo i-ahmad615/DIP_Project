@@ -39,7 +39,7 @@ def apply():
 
 @pytest.fixture
 def client(monkeypatch) -> TestClient:
-    monkeypatch.setattr(main, "store", ImageStore())
+    monkeypatch.setattr(main, "store", ImageStore(main.MEMORY_LIMIT))
     return TestClient(main.app)
 
 

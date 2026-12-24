@@ -1,9 +1,9 @@
 import { ActionIcon, Button, Group, Popover, Text, Tooltip } from '@mantine/core';
 import { IconCheck, IconTrash, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
-import { viewUrl } from '../api/client';
 import { MAX_COMPARE, useStore, type Entry } from '../store';
 import classes from './HistoryStrip.module.css';
+import { ServerImage } from './ServerImage';
 
 function Card({ entry }: { entry: Entry }) {
   const id = entry.image.id;
@@ -30,7 +30,7 @@ function Card({ entry }: { entry: Entry }) {
         onClick={() => (comparing ? toggleCompare(id) : select(id))}
       >
         <span className={classes.thumb}>
-          <img src={viewUrl(id, 160)} alt="" loading="lazy" />
+          <ServerImage imageId={id} size={160} alt="" loading="lazy" />
           {comparing && active && (
             <span className={classes.check}><IconCheck size={13} stroke={3} /></span>
           )}

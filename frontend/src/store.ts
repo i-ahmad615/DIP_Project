@@ -42,6 +42,8 @@ interface State {
   params: Record<string, Params>;
   uploading: boolean;
   processing: boolean;
+  /** Files above this size are uploaded as a smaller copy. */
+  uploadLimit: number | null;
 }
 
 interface Actions {
@@ -74,6 +76,7 @@ const INITIAL: State = {
   params: {},
   uploading: false,
   processing: false,
+  uploadLimit: null,
 };
 
 export function showError(error: unknown) {
@@ -104,17 +107,6 @@ function without(state: State, ids: string[]): Partial<State> {
 export const useStore = create<State & Actions>()(
   persist(
     (set, get) => {
-      function forget(dropped: string[]) {
-        const known = new Set(get().entries.map((entry) => entry.image.id));
-        const lost = dropped.filter((id) => known.has(id));
-        if (lost.length === 0) return;
-        set(without(get(), lost));
-        notifications.show({
-          title: 'Older images were removed',
-          message: `Memory was full, so ${lost.length} of the oldest images had to go.`,
-        });
-      }
-
       function addUpload(image: ImageInfo, use: 'input' | 'second') {
         const entry: Entry = { image, title: image.name, detail: 'Original', origin: null };
         set((state) => ({
@@ -131,17 +123,22 @@ export const useStore = create<State & Actions>()(
         start: async () => {
           set({ status: 'loading' });
           try {
-            const [operations, samples, ids] = await Promise.all([
+            const ids = get().entries.map((entry) => entry.image.id);
+            const [operations, samples, uploadLimit, available] = await Promise.all([
               api.listOperations(),
               api.listSamples(),
-              api.listImageIds(),
+              api.loadLimit(),
+              api.findAvailable(ids),
             ]);
             // After a reload, keep only what the server still has.
-            const available = new Set(ids);
-            const missing = get()
-              .entries.map((entry) => entry.image.id)
-              .filter((id) => !available.has(id));
-            set({ operations, samples, status: 'ready', ...without(get(), missing) });
+            const missing = ids.filter((id) => !available.includes(id));
+            set({ operations, samples, uploadLimit, status: 'ready', ...without(get(), missing) });
+            if (missing.length > 0) {
+              notifications.show({
+                title: 'Some images are gone',
+                message: 'The server no longer had them after the page was reloaded.',
+              });
+            }
           } catch {
             set({ status: 'offline' });
           }
@@ -151,9 +148,15 @@ export const useStore = create<State & Actions>()(
           set({ uploading: true });
           for (const file of files) {
             try {
-              const { image, dropped } = await api.uploadImage(file);
+              const { image, reduced } = await api.uploadImage(file);
               addUpload(image, use);
-              forget(dropped);
+              if (reduced) {
+                notifications.show({
+                  title: 'A smaller copy is used',
+                  message: `${file.name} is too large to upload here, so it was turned into a JPG of ${image.width} × ${image.height} pixels.`,
+                  autoClose: 9000,
+                });
+              }
             } catch (error) {
               const reason = error instanceof Error ? error.message : String(error);
               showError(`${file.name}: ${reason}`);
@@ -165,9 +168,7 @@ export const useStore = create<State & Actions>()(
         openSample: async (id) => {
           set({ uploading: true });
           try {
-            const { image, dropped } = await api.openSample(id);
-            addUpload(image, 'input');
-            forget(dropped);
+            addUpload(await api.openSample(id), 'input');
           } catch (error) {
             showError(error);
           }
@@ -211,7 +212,6 @@ export const useStore = create<State & Actions>()(
               // The server may have rounded a value to one that is allowed.
               params: { ...current.params, [operation.id]: response.params },
             }));
-            forget(response.dropped);
           } catch (error) {
             showError(error);
           }
