@@ -1,13 +1,11 @@
-import { openPage } from './address';
 import { signOut } from './api/client';
 import { endSession } from './session';
-import { useStore } from './store';
 
-/** Log out. Several people may use the same computer, so nothing is left behind. */
-export async function leave(notice: 'idle' | null = null) {
-  // Some pages would ask for an image as soon as there is none.
-  openPage('workspace', { replace: true });
-  await useStore.getState().clear();
-  await signOut(notice === 'idle').catch(() => undefined);
+/**
+ * Log out. The login page appears at once, and the server finishes its part meanwhile.
+ * Several people may use the same computer, so nothing is left behind, see App.
+ */
+export function leave(notice: 'idle' | null = null) {
+  void signOut(notice === 'idle');
   endSession(notice);
 }

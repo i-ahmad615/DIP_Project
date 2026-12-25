@@ -37,22 +37,49 @@ export class LockedOutError extends Error {}
 /** The server no longer has an image that the request is about. */
 class LostImageError extends Error {}
 
+/** Ends together with everything that the person who is here now has asked for. */
+let visit = new AbortController();
+
+/** Stop all requests, so that no late answer for one person reaches the next one. */
+export function endVisit() {
+  visit.abort(new LockedOutError());
+  visit = new AbortController();
+}
+
+// In all tabs at once. After a session that has expired, the same person can go on.
+useSession.subscribe(({ name, notice }, before) => {
+  if (before.name !== null && name === null && notice !== 'expired') endVisit();
+});
+
+/** What the work brings, unless it was stopped in the meantime. */
+async function unlessStopped<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  try {
+    const result = await work;
+    signal.throwIfAborted();
+    return result;
+  } catch (error) {
+    // Not all browsers pass on the reason.
+    throw signal.aborted ? signal.reason : error;
+  }
+}
+
 async function send(path: string, init?: RequestInit): Promise<Response> {
+  const signal = init?.signal ?? visit.signal;
   let response: Response;
   try {
-    response = await fetch(path, init);
-  } catch (error) {
-    if (init?.signal?.aborted) throw error;
-    throw new OfflineError();
+    response = await fetch(path, { ...init, signal });
+  } catch {
+    throw signal.aborted ? signal.reason : new OfflineError();
   }
-  return checked(response);
+  return checked(response, signal);
 }
 
 /** The response, or what went wrong as an error. */
-async function checked(response: Response): Promise<Response> {
+async function checked(response: Response, signal: AbortSignal): Promise<Response> {
   if (response.ok) return response;
   // The development proxy answers with an empty 5xx when the server is down.
   const body = await response.json().catch(() => null);
+  signal.throwIfAborted();
   if (response.status === 401) {
     endSession();
     throw new LockedOutError(body?.detail);
@@ -76,9 +103,13 @@ async function sendFile(
   path: string,
   body: FormData,
   onProgress: (part: number) => void,
+  signal: AbortSignal,
 ): Promise<Response> {
+  signal.throwIfAborted();
   const response = await new Promise<Response>((resolve, reject) => {
     const request = new XMLHttpRequest();
+    const stop = () => request.abort();
+    signal.addEventListener('abort', stop);
     request.open('POST', path);
     request.responseType = 'blob';
     request.upload.onprogress = ({ loaded, total }) => {
@@ -87,10 +118,11 @@ async function sendFile(
     request.upload.onload = () => onProgress(1);
     request.onload = () => resolve(new Response(request.response, { status: request.status }));
     request.onerror = () => reject(new OfflineError());
-    request.onabort = request.onerror;
+    request.onabort = () => reject(signal.aborted ? signal.reason : new OfflineError());
+    request.onloadend = () => signal.removeEventListener('abort', stop);
     request.send(body);
   });
-  return checked(response);
+  return checked(response, signal);
 }
 
 const asJson = (method: string, body: object): RequestInit => ({
@@ -100,11 +132,45 @@ const asJson = (method: string, body: object): RequestInit => ({
 });
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await send(path, init)).json() as Promise<T>;
+  const signal = init?.signal ?? visit.signal;
+  const response = await send(path, { ...init, signal });
+  return unlessStopped(signal, response.json() as Promise<T>);
+}
+
+/** When the last logout began, for all tabs, as long as the server has not answered it. */
+const LOGOUT = 'image-logout';
+/** Milliseconds after which nobody waits for that answer anymore. */
+const LONGEST_LOGOUT = 8000;
+
+/**
+ * Log out on the server, which then also deletes the images. This goes on when the tab is
+ * closed. Idle means that nobody used the page. This is written into the activity log.
+ */
+export async function signOut(idle: boolean) {
+  const began = String(Date.now());
+  localStorage.setItem(LOGOUT, began);
+  await fetch(`/api/session${idle ? '?idle=true' : ''}`, {
+    method: 'DELETE',
+    keepalive: true,
+    signal: AbortSignal.timeout(LONGEST_LOGOUT),
+  }).catch(() => undefined); // Without a connection, the session ends by itself.
+  if (localStorage.getItem(LOGOUT) === began) localStorage.removeItem(LOGOUT);
+}
+
+/** The answer to a logout deletes the cookie, so it must not come after the next login. */
+async function afterLogout() {
+  const isWaiting = () => {
+    const waited = Date.now() - Number(localStorage.getItem(LOGOUT));
+    return waited >= 0 && waited < LONGEST_LOGOUT;
+  };
+  while (isWaiting()) await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
 /** Who is signed in. Asking this also tells the server that the page is still used. */
-export const currentSession = () => json<SessionInfo>('/api/session');
+export async function currentSession() {
+  await afterLogout();
+  return json<SessionInfo>('/api/session');
+}
 
 export const isUnderMaintenance = async () =>
   (await json<{ maintenance: boolean }>('/api/status')).maintenance;
@@ -112,8 +178,10 @@ export const isUnderMaintenance = async () =>
 export const switchMaintenance = (on: boolean) =>
   json<{ maintenance: boolean }>('/api/maintenance', asJson('PUT', { on }));
 
-export const signIn = (email: string, password: string) =>
-  json<User>('/api/session', asJson('POST', { email, password }));
+export async function signIn(email: string, password: string) {
+  await afterLogout();
+  return json<User>('/api/session', asJson('POST', { email, password }));
+}
 
 export type CodePurpose = 'signup' | 'reset';
 
@@ -128,14 +196,13 @@ export const askForCode = (
 ) => json<{ ticket: string }>(`/api/${purpose}`, asJson('POST', person));
 
 /** Finish with the code. This also signs in. */
-export const confirmCode = (
+export async function confirmCode(
   purpose: CodePurpose,
   details: { ticket: string; code: string; password: string },
-) => json<User>(`/api/${purpose}/confirm`, asJson('POST', details));
-
-/** Idle means that nobody used the page. This is written into the activity log. */
-export const signOut = (idle: boolean) =>
-  send(`/api/session${idle ? '?idle=true' : ''}`, { method: 'DELETE' });
+) {
+  await afterLogout();
+  return json<User>(`/api/${purpose}/confirm`, asJson('POST', details));
+}
 
 export const changeOwnName = (name: string) =>
   json<User>('/api/account', asJson('PATCH', { name }));
@@ -197,11 +264,12 @@ async function sendAbout(
   imageIds: string[],
   path: string,
   fields: Record<string, string> | null = null,
+  signal = visit.signal,
 ): Promise<Response> {
   const form = new FormData();
   for (const [name, value] of Object.entries(fields ?? {})) form.append(name, value);
   try {
-    return await send(path, fields ? { method: 'POST', body: form } : undefined);
+    return await send(path, { signal, ...(fields && { method: 'POST', body: form }) });
   } catch (error) {
     if (!(error instanceof LostImageError)) throw error;
   }
@@ -216,7 +284,7 @@ async function sendAbout(
   const parts: Step[][] = [];
   for (let i = 0; i < others.length; i += MAX_STEPS) parts.push(others.slice(i, i + MAX_STEPS));
   addHistory(form, parts.pop() ?? []);
-  const repeat = () => send(path, { method: 'POST', body: form });
+  const repeat = () => send(path, { method: 'POST', body: form, signal });
   if (files.length + parts.length === 0) return repeat();
 
   // Too much for one request, so the files go first, one at a time. They can reach
@@ -226,7 +294,7 @@ async function sendAbout(
       for (const steps of [...round, ...parts]) {
         const part = new FormData();
         addHistory(part, steps);
-        await send('/api/restore', { method: 'POST', body: part });
+        await send('/api/restore', { method: 'POST', body: part, signal });
       }
       return await repeat();
     } catch (error) {
@@ -252,6 +320,7 @@ async function unpack({ histogram, preview, ...image }: NewImage) {
  * part was sent, or null while the smaller copy is made.
  */
 export async function uploadImage(original: File, onProgress: (part: number | null) => void) {
+  const { signal } = visit;
   const limit = await requestLimit();
   const reduced = limit !== null && original.size > limit;
   onProgress(reduced ? null : 0);
@@ -261,14 +330,16 @@ export async function uploadImage(original: File, onProgress: (part: number | nu
     : new File([await original.arrayBuffer()], original.name, { type: original.type });
   const body = new FormData();
   body.append('file', file);
-  const response = await sendFile('/api/images', body, onProgress);
-  const { image, shown } = await unpack(await response.json());
+  const response = await sendFile('/api/images', body, onProgress, signal);
+  const { image, shown } = await unlessStopped(signal, response.json().then(unpack));
   remember([image.id], { file }, [shown]);
   return { image, reduced };
 }
 
 export async function openSample(sample: string) {
-  const { image, shown } = await unpack(await json(`/api/samples/${sample}`, { method: 'POST' }));
+  const { signal } = visit;
+  const answer = json<NewImage>(`/api/samples/${sample}`, { method: 'POST' });
+  const { image, shown } = await unlessStopped(signal, answer.then(unpack));
   remember([image.id], { sample }, [shown]);
   return image;
 }
@@ -276,10 +347,13 @@ export async function openSample(sample: string) {
 export const deleteImage = (id: string) => send(`/api/images/${id}`, { method: 'DELETE' });
 
 export async function processImage(request: ProcessRequest) {
+  const { signal } = visit;
   const inputs = [request.image_id, request.second_image_id].filter((id) => id !== null);
-  const response = await sendAbout(inputs, '/api/process', { request: JSON.stringify(request) });
-  const result = (await response.json()) as ProcessResponse;
-  const images = await Promise.all(result.outputs.map((output) => unpack(output.image)));
+  const fields = { request: JSON.stringify(request) };
+  const response = await sendAbout(inputs, '/api/process', fields, signal);
+  const result = await unlessStopped(signal, response.json() as Promise<ProcessResponse>);
+  const unpacked = Promise.all(result.outputs.map((output) => unpack(output.image)));
+  const images = await unlessStopped(signal, unpacked);
   remember(images.map(({ image }) => image.id), { process: request }, images.map(({ shown }) => shown));
   const outputs = result.outputs.map(({ label }, index) => ({ label, image: images[index].image }));
   return { ...result, outputs };
@@ -369,19 +443,18 @@ export async function saveImage(
   quality: number,
   onProgress: (part: number) => void,
 ) {
-  const response = await sendAbout(
-    [id],
-    `/api/images/${id}/download?format=${format}&quality=${quality}`,
-  );
+  const { signal } = visit;
+  const address = `/api/images/${id}/download?format=${format}&quality=${quality}`;
+  const response = await sendAbout([id], address, null, signal);
   const header = response.headers.get('Content-Disposition') ?? '';
   const encoded = header.split("filename*=UTF-8''")[1];
   const filename = encoded ? decodeURIComponent(encoded) : `image.${format}`;
 
   let content: Blob;
   try {
-    content = await receive(response, onProgress);
+    content = await unlessStopped(signal, receive(response, onProgress));
   } catch {
-    throw new OfflineError();
+    throw signal.aborted ? signal.reason : new OfflineError();
   }
   const url = URL.createObjectURL(content);
   const link = document.createElement('a');

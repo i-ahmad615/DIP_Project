@@ -43,7 +43,7 @@ function UserMenu() {
             {email && <span className={`${classes.note} truncate`}>{email}</span>}
           </Menu.Item>
         )}
-        <Menu.Item leftSection={<IconLogout size={18} />} onClick={() => void leave()}>
+        <Menu.Item leftSection={<IconLogout size={18} />} onClick={() => leave()}>
           Log out
           <span className={classes.note}>Deletes your images and history</span>
         </Menu.Item>

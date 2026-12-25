@@ -9,9 +9,11 @@ from fastapi.testclient import TestClient
 from app import main
 from app.accounts import Accounts
 from app.database import LocalDatabase
+from app.store import ImageStore
 
 from .conftest import png
 from .test_accounts import address
+from .test_limits import cache  # noqa: F401
 
 PASSWORD = "secret 11"
 
@@ -64,6 +66,58 @@ def test_deleting_an_account_deletes_its_images(anna, ben, color):
     left = [image_id for _, image_id in main.store._images]
     assert len(left) == before - 3 and not set(hers) & set(left)
     assert ben.get(f"/api/images/{his}/view").status_code == 200
+
+
+def test_logging_out_deletes_the_images(anna, ben, color):
+    hers, his = [upload(anna, color) for _ in range(3)], upload(ben, color)
+    assert anna.delete("/api/session").status_code == 204
+    left = [image_id for _, image_id in main.store._images]
+    assert not set(hers) & set(left) and his in left
+    assert ben.get(f"/api/images/{his}/view").status_code == 200
+    # Without a session, nothing is deleted.
+    anna.cookies.set("session", ben.cookies["session"][:-1] + "x")
+    assert anna.delete("/api/session").status_code == 204
+    assert TestClient(main.app).delete("/api/session").status_code == 204
+    assert ben.get(f"/api/images/{his}/view").status_code == 200
+    # Another device of the same person sends what it still needs again.
+    anna, other = enter("anna"), enter("anna")
+    lost = upload(other, color)
+    anna.delete("/api/session")
+    assert other.get(f"/api/images/{lost}/view").status_code == 410
+    step = {"image_ids": [lost]}
+    assert restore(other, step, files=[png(color)]).status_code < 300
+    assert other.get(f"/api/images/{lost}/view").status_code == 200
+
+
+def test_images_are_deleted_when_logging_out_during_maintenance(accounts, anna, color):
+    upload(anna, color)
+    accounts.maintenance.tell(True)
+    assert anna.get("/api/limits").status_code == 200
+    assert anna.delete("/api/session").status_code == 204 and not main.store._images
+
+
+def test_other_copies_of_the_server_delete_the_images_later(
+    accounts, color, cache, monkeypatch  # noqa: F811
+):
+    anna, ben = enter("anna"), enter("ben")
+    one, two = main.store, ImageStore(main.MEMORY_LIMIT)
+    monkeypatch.setattr(main, "store", two)
+    old, his = upload(anna, color), upload(ben, color)
+    monkeypatch.setattr(main, "store", one)
+    upload(anna, color)
+    anna.delete("/api/session")
+    assert not one._images and len(two._images) == 2
+
+    # Not asked with every request.
+    monkeypatch.setattr(main, "store", two)
+    before = cache.calls
+    two.forget_left()
+    assert cache.calls == before and len(two._images) == 2
+    # What she opened after logging in again stays.
+    new = upload(enter("anna"), color)
+    two._looked_at -= two.LOOK_AFTER + 1
+    assert ben.get("/api/session").status_code == 200
+    assert {image_id for _, image_id in two._images} == {his, new} and old != new
 
 
 def test_images_of_others_do_not_exist(anna, ben, color):

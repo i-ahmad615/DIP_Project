@@ -38,18 +38,11 @@ async function report() {
   }
 }
 
-let leaving = false;
-
 /** Whether nobody used the page for too long. Then the person is logged out. */
 function leaveWhenIdle(): boolean {
   const end = idleEnd();
   if (end === null || Date.now() < end) return false;
-  if (!leaving) {
-    leaving = true;
-    void leave('idle').finally(() => {
-      leaving = false;
-    });
-  }
+  leave('idle');
   return true;
 }
 
@@ -125,7 +118,7 @@ export function SessionTimer() {
         <strong className="tabular" role="timer">{clock(left ?? 0)}</strong>.
       </p>
       <div className={classes.buttons}>
-        <Button variant="default" onClick={() => void leave()}>Log out now</Button>
+        <Button variant="default" onClick={() => leave()}>Log out now</Button>
         <Button data-autofocus onClick={stay}>Stay logged in</Button>
       </div>
     </Window>

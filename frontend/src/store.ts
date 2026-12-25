@@ -6,6 +6,7 @@ import * as api from './api/client';
 import { forget, isKnown, recall } from './api/history';
 import type { Condition, ImageInfo, Operation, Param, Params, Sample } from './api/types';
 import { followTechnique, followUpload } from './progress';
+import { useSession } from './session';
 
 /** How a result was made. */
 export interface Origin {
@@ -186,6 +187,7 @@ export const useStore = create<State & Actions>()(
           if (before !== null && before !== owner) {
             // This person has not asked for the page that the other one had open.
             useAddress.setState({ next: null });
+            api.endVisit();
           }
           if (before !== owner && get().entries.length > 0) await get().clear();
           set({ owner });
@@ -210,6 +212,8 @@ export const useStore = create<State & Actions>()(
               }
             } catch (error) {
               showError(error, file.name);
+              // Nobody is logged in for the other files.
+              if (error instanceof api.LockedOutError) break;
             }
             progress.next(index);
           }
@@ -341,10 +345,11 @@ export const useStore = create<State & Actions>()(
           const ids = get().entries.map((entry) => entry.image.id);
           const { status, operations, samples, uploadLimit } = get();
           set({ ...INITIAL, status, operations, samples, uploadLimit });
-          await Promise.allSettled([
-            api.forgetImages(),
-            ...ids.map((id) => api.deleteImage(id)),
-          ]);
+          // With accounts, the server deletes the images as a part of the logout.
+          if (!useSession.getState().hasAccounts) {
+            for (const id of ids) void api.deleteImage(id).catch(() => undefined);
+          }
+          await api.forgetImages();
         },
       };
     },

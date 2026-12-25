@@ -150,6 +150,8 @@ async def protect(request: Request, call_next) -> Response:
         response.headers["Cache-Control"] = "no-store"
     if activity:
         later.add_task(activity.keep)
+    if accounts:
+        later.add_task(store.forget_left)
     response.background = later
     return response
 
@@ -463,7 +465,10 @@ def sign_in(request: Request, response: Response, details: SignIn) -> dict:
 
 @api.delete("/session", status_code=204)
 def sign_out(request: Request, idle: bool = False) -> Response:
-    """End the session on the server as well, so that a copy of the cookie is of no use."""
+    """End the session, so that a copy of the cookie is of no use, and delete the images.
+
+    The interface shows the login page without waiting for this.
+    """
     response = Response(status_code=204)
     response.delete_cookie(COOKIE)
     try:
@@ -474,6 +479,8 @@ def sign_out(request: Request, idle: bool = False) -> Response:
         return response
     if session:
         accounts.end(session)
+        person.set(str(session.user.id))
+        store.clear()
         _note(request, "idle" if idle else "logout", session.user.label)
     return response
 

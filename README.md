@@ -101,8 +101,9 @@ time.
 - After 60 minutes without any use, people are logged out. Two minutes before, the page asks
   whether they are still there. To choose another time, set the variable `SESSION_MINUTES`
   (5 to 1440). Everybody has to log in again after 8 hours.
-- Logging out ends the session on the server too, so a copy of the cookie is useless.
-  Changing a password ends all sessions of that person.
+- Logging out ends the session on the server too, so a copy of the cookie is useless. The
+  server also deletes the images of that person. The login page does not wait for this, but
+  the next login does. Changing a password ends all sessions of that person.
 - A password needs at least 8 characters. Common ones, such as `password123`, and the own
   name or email address are refused.
 - Students can sign up on their own with their name and their email address of the

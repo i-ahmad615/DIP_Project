@@ -52,7 +52,7 @@ export function Maintenance({ onLogin }: { onLogin?: () => void }) {
       {onLogin ? (
         <LinkLine text="Are you an administrator?" action="Login" onClick={onLogin} />
       ) : (
-        <LinkLine text="Want to use another account?" action="Log out" onClick={() => void leave()} />
+        <LinkLine text="Want to use another account?" action="Log out" onClick={() => leave()} />
       )}
     </CoverCard>
   );
