@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 import mimetypes
 import os
@@ -18,9 +19,10 @@ from fastapi import (
     Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile,
 )  # fmt: skip
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
+from starlette.datastructures import Headers
 
 from . import explain, imaging
 from .accounts import (
@@ -478,8 +480,27 @@ def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
     return {**figure, "params": run.params, "picture": picture}
 
 
-app.mount("/start", StaticFiles(directory=START_DIR), name="start")
+class Files(StaticFiles):
+    """Tells browsers by its contents whether a file has changed.
+
+    The usual way is by date and size. Vercel gives all files the same date, and a new
+    index.html often has the same size as the old one, so browsers kept showing the old page.
+    """
+
+    def file_response(self, full_path, stat_result, scope, status_code=200) -> Response:
+        etag = f'"{hashlib.sha256(Path(full_path).read_bytes()).hexdigest()[:32]}"'
+        headers = {"ETag": etag, "Cache-Control": "no-cache"}
+        if Path(full_path).parent.name == "assets":  # A changed file gets a new name.
+            headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        if etag in Headers(scope=scope).get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        return FileResponse(
+            full_path, status_code=status_code, stat_result=stat_result, headers=headers
+        )
+
+
+app.mount("/start", Files(directory=START_DIR), name="start")
 
 # The built interface. Added last so that it does not hide the other routes.
 if STATIC_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="interface")
+    app.mount("/", Files(directory=STATIC_DIR, html=True), name="interface")
