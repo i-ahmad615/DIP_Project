@@ -292,7 +292,7 @@ export function SignUpForm({ onSent }: { onSent: (code: SentCode) => void }) {
         onChange={(event) => setName(event.currentTarget.value)}
       />
       <EmailField
-        description="You log in with it. We send a code to it now. Ends in lgu.edu.pk"
+        description="Ends in lgu.edu.pk. We will send you a code."
         value={email}
         error={errors.email}
         onChange={(event) => setEmail(event.currentTarget.value)}
