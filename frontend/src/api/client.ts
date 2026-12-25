@@ -59,11 +59,24 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send(path, init)).json() as Promise<T>;
 }
 
-/** Who is signed in, and whether the server uses accounts at all. */
-export const currentSession = () => json<{ accounts: boolean; user: User | null }>('/api/session');
+/** Who is signed in, whether the server uses accounts at all, and whether it sends emails. */
+export const currentSession = () =>
+  json<{ accounts: boolean; emails: boolean; user: User | null }>('/api/session');
 
 export const signIn = (username: string, password: string) =>
   json<User>('/api/session', asJson('POST', { username, password }));
+
+export type CodePurpose = 'signup' | 'reset';
+
+/** Have a code sent by email. The ticket is needed to use it. */
+export const askForCode = (purpose: CodePurpose, person: { username: string; email?: string }) =>
+  json<{ ticket: string; username: string }>(`/api/${purpose}`, asJson('POST', person));
+
+/** Finish with the code. This also signs in. */
+export const confirmCode = (
+  purpose: CodePurpose,
+  details: { ticket: string; code: string; password: string },
+) => json<User>(`/api/${purpose}/confirm`, asJson('POST', details));
 
 export const signOut = () => send('/api/session', { method: 'DELETE' });
 

@@ -79,12 +79,34 @@ Then sign in as `admin` with that password. The variable is only needed the firs
 - Administrators see the page **Users**. There they add people with a username and a
   password, choose who else is an administrator, set new passwords, and delete accounts.
 - Changing a password ends the sessions of that person. A sign-in lasts seven days.
-- People who forgot their password find the contact of the admin on the login page.
+- Students can sign up on their own with their email address of the university, which ends
+  in `lgu.edu.pk`, and their roll number. The roll number becomes their username. They
+  confirm the address with a code of six digits that is sent to it, and they are never
+  administrators.
+- People log in with their username, roll number, or email address.
+- People who forgot their password can have a code sent to their email address. Accounts
+  that an administrator added have no address, so these people contact the admin instead.
 - If the password of `admin` is forgotten, start the application with a new
   `ADMIN_PASSWORD`. `admin` then gets that password.
 - Signing out deletes the person's images and history from the browser, in all tabs.
 - The accounts are kept in an SQLite database, `backend/accounts.db`. It holds passwords
   only as salted hashes. Keep this file and the password out of the repository.
+
+### Emails
+
+The codes are sent from a Gmail account. Use one that is only for this project:
+
+1. Turn on 2-Step Verification for the Google account.
+2. Create an app password on **https://myaccount.google.com/apppasswords**.
+3. Set the environment variables `MAIL_ADDRESS`, with the address of the account, and
+   `MAIL_APP_PASSWORD`, with the app password. Never write them into a file of the
+   repository.
+
+Without these variables, nobody can sign up on their own, and people who forgot their
+password are told to contact the admin. A code is valid for ten minutes and five tries.
+The server stores nothing until the code was right, and it limits how many codes it sends
+to one address (3 in 15 minutes, 8 a day). Changing the password of the Google account
+ends the app password.
 
 ## Online version
 
@@ -102,12 +124,17 @@ own computer:
   therefore kept in a private Vercel Blob store, which is part of the free plan. After an
   account is deleted, its last session can go on for up to ten minutes. The free plan
   allows 10,000 reads of this file a month, so the server limits how often it reads it.
+  It also allows 2,000 saves. Signing up and new passwords by email can use 1,800 of them
+  at most: 600 at once, and 40 more every day.
+
+Vercel makes a preview of every other branch. Previews keep their accounts in a file of
+their own, so trying something there does not change the real accounts.
 
 To put your own copy online, import the repository in Vercel and set the root
 directory to `backend`. Connect a private Blob store to the project, add the environment
-variable `ADMIN_PASSWORD`, and deploy again. Without these two, nobody can sign in. The
-server runs in Singapore; to move it closer to your users, change `regions` in
-`backend/vercel.json`.
+variable `ADMIN_PASSWORD`, and deploy again. Without these two, nobody can sign in. So that
+students can sign up, also add the two variables from **Emails** above. The server runs in
+Singapore; to move it closer to your users, change `regions` in `backend/vercel.json`.
 
 ## How to use it
 

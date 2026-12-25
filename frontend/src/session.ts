@@ -8,6 +8,8 @@ interface Session {
   admin: boolean;
   /** Whether the server uses accounts. Remembered from the last visit. */
   hasAccounts: boolean;
+  /** Whether the server can send codes by email, which signing up needs. */
+  hasEmails: boolean;
   /** The server ended the session, so the person has to sign in again. */
   expired: boolean;
 }
@@ -15,10 +17,16 @@ interface Session {
 const STORAGE = 'image-session';
 
 export const useSession = create<Session>()(
-  persist((): Session => ({ name: null, admin: false, hasAccounts: true, expired: false }), {
-    name: STORAGE,
-    version: 2,
-  }),
+  persist(
+    (): Session => ({
+      name: null,
+      admin: false,
+      hasAccounts: true,
+      hasEmails: true,
+      expired: false,
+    }),
+    { name: STORAGE, version: 2 },
+  ),
 );
 
 export function endSession() {

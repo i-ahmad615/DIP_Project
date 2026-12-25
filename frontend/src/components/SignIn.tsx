@@ -1,140 +1,99 @@
-import { ActionIcon, Button, TextInput, UnstyledButton } from '@mantine/core';
-import { IconEye, IconEyeOff, IconLockFilled, IconUserFilled } from '@tabler/icons-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Button, UnstyledButton } from '@mantine/core';
+import { useEffect, useState, type ReactNode } from 'react';
 import crest from '../assets/crest.webp';
-import { currentSession, signIn } from '../api/client';
+import { currentSession } from '../api/client';
+import { loadApplication } from '../loadApplication';
 import { PROJECT } from '../project';
 import { useSession } from '../session';
-import { useStore } from '../store';
 import { CoverPicture } from './CoverPicture';
 import { AboutUs, ContactAdmin } from './SignInDialogs';
+import { CodeForm, ForgotForm, LoginForm, SignUpForm, type SentCode } from './SignInForms';
 import classes from './SignIn.module.css';
 
-const field = { input: classes.input, section: classes.section, error: classes.error };
+type Step = 'login' | 'signup' | 'forgot' | 'code';
 
-function SignInForm({ onContact }: { onContact: () => void }) {
-  const { hasAccounts, expired } = useSession();
-  const enter = useStore((state) => state.enter);
-  const [name, setName] = useState('');
-  const [password, setPassword] = useState('');
-  const [visible, setVisible] = useState(false);
-  const [forgot, setForgot] = useState(false);
-  const [error, setError] = useState<{ field: 'name' | 'password' | 'all'; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+const TITLES: Record<Step, string> = {
+  login: 'Login',
+  signup: 'Sign up',
+  forgot: 'Forgot password',
+  code: 'Check your email',
+};
 
-  // Also wakes the server up while the person is still typing.
-  useEffect(() => {
-    currentSession().then(
-      ({ accounts }) => useSession.setState({ hasAccounts: accounts }),
-      () => undefined,
-    );
-  }, []);
+/** The code is valid for ten minutes. */
+const LIFETIME = 10 * 60 * 1000;
+const STORAGE = 'image-code';
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!name.trim()) {
-      const text = hasAccounts ? 'Enter your username.' : 'Enter your name or roll number.';
-      setError({ field: 'name', text });
-      return;
-    }
-    if (hasAccounts && !password) {
-      setError({ field: 'password', text: 'Enter your password.' });
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const user = hasAccounts
-        ? await signIn(name, password)
-        : { username: name.trim(), admin: false };
-      await enter(user.username);
-      useSession.setState({ name: user.username, admin: user.admin, expired: false });
-      return;
-    } catch (reason) {
-      setError({ field: 'all', text: reason instanceof Error ? reason.message : String(reason) });
-    }
-    setBusy(false);
+/**
+ * Phones often load the page again after somebody looked at the email in another app.
+ * This remembers that a code was sent. It does not contain the code or a password.
+ */
+function readSent(): SentCode | null {
+  try {
+    const sent = JSON.parse(sessionStorage.getItem(STORAGE) ?? 'null') as SentCode | null;
+    return sent && Date.now() - sent.time < LIFETIME ? sent : null;
+  } catch {
+    return null;
   }
+}
 
-  const nameLabel = hasAccounts ? 'Username' : 'Name or roll number';
-  const Eye = visible ? IconEyeOff : IconEye;
-
+function LinkLine({ text, action, onClick }: {
+  text?: ReactNode;
+  action: string;
+  onClick: () => void;
+}) {
   return (
-    <form className={classes.form} onSubmit={(event) => void submit(event)} noValidate>
-      {expired && !error && (
-        <p className={classes.hint}>Your session has ended. Log in again to continue.</p>
-      )}
-      <TextInput
-        classNames={field}
-        aria-label={nameLabel}
-        placeholder={nameLabel}
-        rightSection={<IconUserFilled size={20} aria-hidden />}
-        rightSectionWidth={56}
-        name="username"
-        autoComplete="username"
-        autoCapitalize="none"
-        spellCheck={false}
-        maxLength={60}
-        value={name}
-        error={error?.field === 'name' && error.text}
-        onChange={(event) => setName(event.currentTarget.value)}
-      />
-      {hasAccounts && (
-        <TextInput
-          classNames={field}
-          aria-label="Password"
-          placeholder="Password"
-          type={visible ? 'text' : 'password'}
-          rightSection={
-            <>
-              {password && (
-                <ActionIcon
-                  className={classes.eye}
-                  size={32}
-                  aria-label={visible ? 'Hide password' : 'Show password'}
-                  onClick={() => setVisible(!visible)}
-                >
-                  <Eye size={20} />
-                </ActionIcon>
-              )}
-              <IconLockFilled size={20} aria-hidden />
-            </>
-          }
-          rightSectionPointerEvents="all"
-          rightSectionWidth={password ? 92 : 56}
-          name="password"
-          autoComplete="current-password"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={password}
-          error={error?.field === 'password' && error.text}
-          onChange={(event) => setPassword(event.currentTarget.value)}
-        />
-      )}
-      {hasAccounts && (
-        <UnstyledButton
-          className={classes.forgot}
-          aria-expanded={forgot}
-          aria-controls="forgot-password"
-          onClick={() => setForgot(!forgot)}
-        >
-          Forgot password?
-        </UnstyledButton>
-      )}
-      <div id="forgot-password" className={classes.help} hidden={!forgot}>
-        <p>The admin can set a new password for you.</p>
-        <Button classNames={{ root: classes.contact }} onClick={onContact}>Contact admin</Button>
-      </div>
-      {error?.field === 'all' && <p role="alert" className={classes.error}>{error.text}</p>}
-      <Button type="submit" classNames={{ root: classes.submit }} loading={busy}>Login</Button>
-    </form>
+    <p className={classes.line}>
+      {text} <UnstyledButton onClick={onClick}>{action}</UnstyledButton>
+    </p>
   );
 }
 
 /** The login card, in front of a photo that shows what the project does. */
 export function SignIn() {
+  const { hasAccounts, hasEmails } = useSession();
+  const [sent, setSent] = useState(readSent);
+  const [step, setStep] = useState<Step>(sent ? 'code' : 'login');
+  const [moved, setMoved] = useState(false);
   const [dialog, setDialog] = useState<'about' | 'contact' | null>(null);
   const close = () => setDialog(null);
+  const contact = () => setDialog('contact');
+
+  // Also wakes the server up while the person is still typing.
+  useEffect(() => {
+    currentSession().then(
+      ({ accounts, emails }) => useSession.setState({ hasAccounts: accounts, hasEmails: emails }),
+      () => undefined,
+    );
+  }, []);
+
+  // Gets the rest ready in the meantime, once this page is complete.
+  useEffect(() => {
+    const load = () => void loadApplication().catch(() => undefined);
+    if (document.readyState === 'complete') load();
+    else window.addEventListener('load', load, { once: true });
+    return () => window.removeEventListener('load', load);
+  }, []);
+
+  function go(next: Step) {
+    setMoved(true);
+    setStep(next);
+  }
+
+  function remember(code: SentCode | null) {
+    setSent(code);
+    if (code) sessionStorage.setItem(STORAGE, JSON.stringify(code));
+    else sessionStorage.removeItem(STORAGE);
+  }
+
+  function codeSent(code: SentCode) {
+    remember(code);
+    go('code');
+  }
+
+  function cancel() {
+    remember(null);
+    go('login');
+  }
 
   return (
     <>
@@ -148,12 +107,64 @@ export function SignIn() {
               <strong>{PROJECT.title}</strong>
             </p>
           </header>
-          <h1>Login</h1>
-          <SignInForm onContact={() => setDialog('contact')} />
-          <p className={classes.about}>
-            Who made this project?{' '}
-            <UnstyledButton onClick={() => setDialog('about')}>About us</UnstyledButton>
-          </p>
+          <h1>{TITLES[step]}</h1>
+
+          {step === 'login' && (
+            <>
+              <LoginForm autoFocus={moved} onForgot={() => go('forgot')} />
+              {hasAccounts && hasEmails && (
+                <LinkLine
+                  text="No account yet?"
+                  action="Sign up"
+                  onClick={() => go('signup')}
+                />
+              )}
+            </>
+          )}
+          {step === 'signup' && (
+            <>
+              <SignUpForm onSent={codeSent} />
+              <LinkLine
+                text="Already have an account?"
+                action="Login"
+                onClick={() => go('login')}
+              />
+            </>
+          )}
+          {step === 'forgot' && (
+            <>
+              {hasEmails ? (
+                <>
+                  <ForgotForm onSent={codeSent} />
+                  <LinkLine
+                    text="No access to your email?"
+                    action="Contact admin"
+                    onClick={contact}
+                  />
+                </>
+              ) : (
+                <div className={classes.form}>
+                  <p className={classes.hint}>The admin can set a new password for you.</p>
+                  <Button classNames={{ root: classes.submit }} onClick={contact}>
+                    Contact admin
+                  </Button>
+                </div>
+              )}
+              <LinkLine action="Back to login" onClick={() => go('login')} />
+            </>
+          )}
+          {step === 'code' && sent && (
+            <>
+              <CodeForm sent={sent} onSent={remember} onDone={() => sessionStorage.removeItem(STORAGE)} />
+              <LinkLine action="Back to login" onClick={cancel} />
+            </>
+          )}
+
+          <LinkLine
+            text="Who made this project?"
+            action="About us"
+            onClick={() => setDialog('about')}
+          />
         </div>
       </main>
       <AboutUs opened={dialog === 'about'} onClose={close} />

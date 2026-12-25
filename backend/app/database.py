@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import sqlite3
 import tempfile
 import threading
@@ -202,7 +203,9 @@ class OnlineDatabase:
 
     def change(self, work: Work[T]) -> T:
         with self._lock:
-            for _ in range(4):
+            for attempt in range(8):
+                # Several copies of the server that repeat at once would meet again.
+                time.sleep(random.uniform(0, 0.1 * attempt))
                 self._refresh()
                 before = self._copy.read_bytes() if self._copy else b""
                 path = self._new_file(before)

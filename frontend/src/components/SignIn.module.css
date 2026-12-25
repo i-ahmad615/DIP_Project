@@ -112,6 +112,7 @@
 .hint,
 .error {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 15px;
   line-height: 20px;
 }
@@ -133,39 +134,37 @@
 }
 
 .forgot:hover,
-.about button:hover {
+.again:hover:not(:disabled),
+.line button:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.help {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.description {
+  margin: 5px 24px 0;
+  color: #fff;
+  font-size: 14px;
+  line-height: 18px;
 }
 
-.help[hidden] {
-  display: none;
+.description + .error {
+  margin-top: 8px;
 }
 
-.help p {
-  margin: 0;
-  font-size: 15px;
-  line-height: 20px;
+.roll {
+  white-space: nowrap;
 }
 
-.contact {
-  height: 38px;
-  flex: none;
-  padding: 0 18px;
-  border: 1px solid #fff;
-  background: transparent;
-  border-radius: 19px;
+.again {
+  align-self: center;
+  margin-top: -4px;
+  color: #fff;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
-.contact:hover {
-  background: rgb(255 255 255 / 16%);
+.again:disabled {
+  cursor: default;
 }
 
 .submit {
@@ -181,13 +180,18 @@
   color: var(--ink);
 }
 
-.about {
+.line {
   margin: 20px 0 0;
   font-size: 16px;
+  line-height: 22px;
   text-align: center;
 }
 
-.about button {
+.line + .line {
+  margin-top: 6px;
+}
+
+.line button {
   color: #fff;
   font-size: inherit;
   font-weight: 700;

@@ -74,6 +74,13 @@
   overflow-wrap: anywhere;
 }
 
+.email {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 20px;
+}
+
 .table td:nth-child(2) {
   width: 170px;
   height: 36px;

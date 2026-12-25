@@ -48,13 +48,13 @@ def add(client, username, password="secret 1", admin=False):
 
 def test_without_accounts_everything_is_open(client, monkeypatch):
     monkeypatch.setattr(main, "accounts", None)
-    assert client.get("/api/session").json() == {"accounts": False, "user": None}
+    assert client.get("/api/session").json() == {"accounts": False, "emails": False, "user": None}
     assert client.post("/api/samples/coins").status_code == 201
     assert client.get("/api/users").status_code == 403
 
 
 def test_images_need_a_sign_in(server):
-    assert server.get("/api/session").json() == {"accounts": True, "user": None}
+    assert server.get("/api/session").json() == {"accounts": True, "emails": False, "user": None}
     assert server.post("/api/samples/coins").status_code == 401
     assert server.get("/api/images/abc/view").status_code == 401
     assert server.get("/api/users").status_code == 401
@@ -65,7 +65,7 @@ def test_images_need_a_sign_in(server):
 def test_sign_in_and_out(server):
     wrong = sign_in(server, password="wrong")
     assert wrong.status_code == 403
-    assert wrong.json()["detail"] == "The username or password is not correct."
+    assert wrong.json()["detail"] == "The roll number, email, or password is not correct."
     assert sign_in(server, "nobody").json() == wrong.json()
     assert server.post("/api/samples/coins").status_code == 401
 
@@ -331,7 +331,7 @@ def test_online_accounts_are_shared_by_all_server_copies(blob_store):
 
 def test_the_accounts_are_ready_before_signing_in(blob_store, client, monkeypatch):
     monkeypatch.setattr(main, "accounts", server_copy())
-    assert client.get("/api/session").json() == {"accounts": True, "user": None}
+    assert client.get("/api/session").json() == {"accounts": True, "emails": False, "user": None}
     assert blob_store.data.startswith(b"SQLite format 3")
     before = len(blob_store.calls)
     assert client.get("/api/session").status_code == 200
@@ -351,7 +351,9 @@ def test_online_accounts_are_not_read_for_every_request(blob_store):
 
 def test_an_attack_cannot_use_up_the_reads_of_a_month(blob_store, monkeypatch):
     now = [accounts_module.time.monotonic()]
+    started = accounts_module.time.time() - now[0]
     monkeypatch.setattr(accounts_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(accounts_module.time, "time", lambda: started + now[0])
     monkeypatch.setattr(accounts_module, "_matches", lambda password, stored: password == stored)
     monkeypatch.setattr(accounts_module, "_hash", lambda password: password)
     accounts = server_copy()

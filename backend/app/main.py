@@ -22,11 +22,13 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
 
-from . import explain, imaging
+from . import explain, imaging, mail
 from .accounts import (
-    LIFETIME, AccountError, Attempts, User, from_environment,
+    LIFETIME, AccountError, Accounts, Attempts, User, check_password, fingerprint,
+    from_environment,
 )  # fmt: skip
 from .catalog import SAMPLES, START_DIR
+from .codes import Codes
 from .database import Unavailable, request_token
 from .operations import OPERATIONS, OperationError, Result
 from .store import ImageStore, NewImage, StoredImage
@@ -67,11 +69,15 @@ app.mount("/api", api)
 store = ImageStore(MEMORY_LIMIT)
 accounts = from_environment()
 attempts = Attempts()
+codes = Codes()
 log = logging.getLogger(__name__)
 
 COOKIE = "session"
 # These answer before sign-in. They also wake the server up for the first image.
-OPEN_PATHS = {"/api/session", "/api/limits"}
+OPEN_PATHS = {
+    "/api/session", "/api/limits",
+    "/api/signup", "/api/signup/confirm", "/api/reset", "/api/reset/confirm",
+}  # fmt: skip
 
 
 @api.middleware("http")
@@ -164,9 +170,36 @@ class NewUser(SignIn):
     admin: bool = False
 
 
+class SignUp(BaseModel):
+    username: Annotated[str, Field(max_length=200)]
+    email: Annotated[str, Field(max_length=200)]
+
+
+class Reset(BaseModel):
+    username: Annotated[str, Field(max_length=200)]
+
+
+class Confirmation(BaseModel):
+    ticket: Annotated[str, Field(max_length=2000)]
+    code: Annotated[str, Field(max_length=20)]
+    password: Annotated[str, Field(max_length=1000)]
+
+
 class UserChange(BaseModel):
     password: Annotated[str | None, Field(max_length=1000)] = None
     admin: bool | None = None
+
+
+def _used_accounts() -> Accounts:
+    if accounts is None:
+        raise HTTPException(404, "This server is used without accounts.")
+    return accounts
+
+
+def _address(request: Request) -> str:
+    """The network address of the person asking."""
+    address = request.headers.get("x-real-ip") if ON_VERCEL else None
+    return address or (request.client.host if request.client else "")
 
 
 def _start_session(response: Response, user: User) -> None:
@@ -182,25 +215,22 @@ def _start_session(response: Response, user: User) -> None:
 
 @api.get("/session")
 def current_session(request: Request) -> dict:
-    """Who is signed in, and whether accounts are used at all."""
+    """Who is signed in, whether accounts are used at all, and whether codes can be sent."""
     if accounts is None:
-        return {"accounts": False, "user": None}
+        return {"accounts": False, "emails": False, "user": None}
     accounts.prepare()
     user = accounts.user_of(request.cookies.get(COOKIE))
-    return {"accounts": True, "user": user and user.describe()}
+    return {"accounts": True, "emails": mail.is_set_up(), "user": user and user.describe()}
 
 
 @api.post("/session")
 def sign_in(request: Request, response: Response, details: SignIn) -> dict:
-    if accounts is None:
-        raise HTTPException(404, "This server is used without accounts.")
-    address = request.headers.get("x-real-ip") if ON_VERCEL else None
-    address = address or (request.client.host if request.client else "")
+    address = _address(request)
     attempts.check(address, details.username)
-    user = accounts.sign_in(details.username, details.password)
+    user = _used_accounts().sign_in(details.username, details.password)
     if user is None:
         attempts.failed(address, details.username)
-        raise HTTPException(403, "The username or password is not correct.")
+        raise HTTPException(403, "The roll number, email, or password is not correct.")
     _start_session(response, user)
     return user.describe()
 
@@ -210,6 +240,50 @@ def sign_out() -> Response:
     response = Response(status_code=204)
     response.delete_cookie(COOKIE)
     return response
+
+
+@api.post("/signup", status_code=202)
+def sign_up(request: Request, details: SignUp) -> dict[str, str]:
+    """Send a code to the email address. The account is added when the code comes back."""
+    people = _used_accounts()
+    roll, email = people.check_new(details.username, details.email)
+    person = {"username": roll, "email": email}
+    ticket = codes.send(people.key(), "signup", email, _address(request), person)
+    return {"ticket": ticket, "username": roll}
+
+
+@api.post("/signup/confirm", status_code=201)
+def finish_sign_up(response: Response, details: Confirmation) -> dict:
+    people = _used_accounts()
+    check_password(details.password)
+    person = codes.check(people.key(), "signup", details.ticket, details.code)
+    user = people.join(person["username"], person["email"], details.password)
+    _start_session(response, user)
+    return user.describe()
+
+
+@api.post("/reset", status_code=202)
+def reset_password(request: Request, details: Reset) -> dict[str, str]:
+    """Send a code to somebody who forgot the password."""
+    people = _used_accounts()
+    user = people.find(details.username)
+    if user is None:
+        raise HTTPException(404, "There is no account with this roll number or email address.")
+    if user.email is None:
+        raise HTTPException(409, "This account has no email address. Contact the admin.")
+    person = {"id": user.id, "state": fingerprint(user)}
+    ticket = codes.send(people.key(), "reset", user.email, _address(request), person)
+    return {"ticket": ticket, "username": user.username}
+
+
+@api.post("/reset/confirm")
+def finish_reset(response: Response, details: Confirmation) -> dict:
+    people = _used_accounts()
+    check_password(details.password)
+    person = codes.check(people.key(), "reset", details.ticket, details.code)
+    user = people.renew(person["id"], person["state"], details.password)
+    _start_session(response, user)
+    return user.describe()
 
 
 def administrator(request: Request) -> User:

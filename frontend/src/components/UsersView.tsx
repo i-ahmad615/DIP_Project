@@ -140,7 +140,8 @@ function DeleteUser({ user, onDeleted, onClose }: {
   return (
     <>
       <p className={classes.question}>
-        {user.username} can no longer log in. This cannot be undone.
+        {user.username} can no longer log in. This cannot be undone
+        {user.email && ', but the same person can sign up again'}.
       </p>
       <div className={classes.buttons}>
         <Button variant="default" data-autofocus onClick={onClose}>Cancel</Button>
@@ -153,6 +154,7 @@ function DeleteUser({ user, onDeleted, onClose }: {
 /** Where administrators add users and decide who else is an administrator. */
 export function UsersView() {
   const me = useSession((state) => state.name);
+  const hasEmails = useSession((state) => state.hasEmails);
   const [users, setUsers] = useState<User[] | null>(null);
   const [problem, setProblem] = useState('');
   const [dialog, setDialog] = useState<{ kind: 'password' | 'delete'; user: User } | null>(null);
@@ -185,7 +187,9 @@ export function UsersView() {
     <div className={classes.page}>
       <h1>Users</h1>
       <p className={classes.intro}>
-        Only people with an account can log in. Administrators can also open this page.
+        Only people with an account can log in.{' '}
+        {hasEmails && 'Students can sign up on their own with their LGU email address. '}
+        Administrators can also open this page.
       </p>
       <section aria-labelledby="add-user">
         <h2 id="add-user">Add a user</h2>
@@ -219,6 +223,7 @@ export function UsersView() {
                     <th scope="row">
                       {user.username}
                       {isMe && <span className="muted"> (you)</span>}
+                      {user.email && <span className={classes.email}>{user.email}</span>}
                     </th>
                     <td>
                       {isMe ? (

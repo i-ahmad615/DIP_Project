@@ -2,6 +2,8 @@
 export interface User {
   id: number;
   username: string;
+  /** Only people who signed up on their own have one. */
+  email: string | null;
   admin: boolean;
   created: string;
 }
