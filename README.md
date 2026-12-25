@@ -138,9 +138,9 @@ ask for many. Changing the password of the Google account ends the app password.
 
 ## Online version
 
-The application is also online at **https://image-enhancement-system-psi.vercel.app**.
-Every push to the `main` branch updates it. A few things differ from running it on your
-own computer:
+The application is also online at **https://image-enhancement-system-lgu.vercel.app**.
+Its first address, with `psi` instead of `lgu`, leads there. Every push to the `main` branch
+updates it. A few things differ from running it on your own computer:
 
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
   smaller JPG copy. TIFF files over 4 MB must be converted first.

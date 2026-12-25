@@ -1,6 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
+  "redirects": [
+    {
+      "source": "/:path((?!api/|assets/).*)",
+      "has": [{ "type": "host", "value": "image-enhancement-system-psi\\.vercel\\.app" }],
+      "destination": "https://image-enhancement-system-lgu.vercel.app/:path",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/(how-it-works|compare|about|users|activity|profile|login|register|forgot-password)",

@@ -75,3 +75,18 @@ def test_all_lists_of_the_addresses_are_the_same():
     interface = (ROOT / "frontend/src/address.ts").read_text()
     paths = re.findall(r"path: '(/[a-z-]*)'", interface)
     assert len(paths) == len(set(paths)) and set(paths) == {"/", *main.PAGES}
+
+
+def test_the_first_address_of_the_site_leads_to_the_new_one():
+    redirect, = json.loads((ROOT / "backend/vercel.json").read_text())["redirects"]
+    first, = redirect["has"]
+    assert first["type"] == "host"
+    # Without a check of the host, the new address would lead to itself, without an end.
+    assert not re.fullmatch(first["value"], redirect["destination"].split("/")[2])
+    assert redirect["destination"].removesuffix("/:path") in (ROOT / "README.md").read_text()
+    # Pages that are open at the first address still get their data and files from there.
+    pattern = redirect["source"].replace(":path", "")
+    for path in "/", "/login", "/how-it-works", "/no-such-page":
+        assert re.fullmatch(pattern, path), path
+    for path in "/api/session", "/assets/index.js":
+        assert not re.fullmatch(pattern, path), path
