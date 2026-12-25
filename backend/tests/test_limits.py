@@ -262,4 +262,4 @@ def test_names_of_limits_differ():
         for value in (found if isinstance(found, tuple) else (found,))
         if isinstance(value, limits.Limit)
     ]
-    assert len(names) == len(set(names)) == 16
+    assert len(names) == len(set(names)) == 17

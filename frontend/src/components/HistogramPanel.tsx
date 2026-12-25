@@ -5,30 +5,41 @@ import {
   Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { getHistogram } from '../api/client';
+import { textOf } from '../api/errors';
 import type { Channel, Histogram } from '../api/types';
 import type { Entry } from '../store';
 import { SERIES } from '../theme';
 import classes from './HistogramPanel.module.css';
+import { Problem } from './Problem';
 
 const RGB: Channel[] = ['red', 'green', 'blue'];
 const LEVELS = [0, 64, 128, 192, 255];
 
 type Row = { level: number } & Partial<Record<Channel, number>>;
 
-function useHistogram(id: string | undefined) {
-  const [loaded, setLoaded] = useState<{ id: string; data: Histogram } | null>(null);
+interface Loaded {
+  data: Histogram | null;
+  problem: string | null;
+}
+
+const NOTHING: Loaded = { data: null, problem: null };
+
+/** ``round`` is another number after somebody asked to try again. */
+function useHistogram(id: string | undefined, round: number): Loaded {
+  const [loaded, setLoaded] = useState<(Loaded & { id: string }) | null>(null);
   useEffect(() => {
     if (!id) return;
     let current = true;
+    setLoaded(null);
     getHistogram(id).then(
-      (data) => current && setLoaded({ id, data }),
-      () => undefined,
+      (data) => current && setLoaded({ id, data, problem: null }),
+      (reason: unknown) => current && setLoaded({ id, data: null, problem: textOf(reason) }),
     );
     return () => {
       current = false;
     };
-  }, [id]);
-  return loaded && loaded.id === id ? loaded.data : null;
+  }, [id, round]);
+  return loaded && loaded.id === id ? loaded : NOTHING;
 }
 
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0);
@@ -206,8 +217,10 @@ type Display = 'gray' | 'rgb' | 'table';
 export function HistogramPanel({ entry, before }: { entry: Entry; before: Entry | null }) {
   const [open, setOpen] = useState(true);
   const [display, setDisplay] = useState<Display>('gray');
-  const after = useHistogram(entry.image.id);
-  const earlier = useHistogram(before?.image.id);
+  const [round, setRound] = useState(0);
+  const { data: after, problem } = useHistogram(entry.image.id, round);
+  const { data: earlier, problem: earlierProblem } = useHistogram(before?.image.id, round);
+  const failed = problem ?? earlierProblem;
 
   const hasColor = Boolean(after?.red || earlier?.red);
   const shown = display === 'rgb' && !hasColor ? 'gray' : display;
@@ -266,7 +279,11 @@ export function HistogramPanel({ entry, before }: { entry: Entry; before: Entry 
       </div>
       {open && (
         <div className={classes.body}>
-          {shown === 'table' ? (
+          {failed ? (
+            <div className={classes.failed}>
+              <Problem centered text={failed} onRetry={() => setRound(round + 1)} />
+            </div>
+          ) : shown === 'table' ? (
             <Table columns={charts} />
           ) : (
             charts.map(({ title, entry: shownEntry }) => (

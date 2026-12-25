@@ -108,6 +108,10 @@ body .mantine-Notification-root {
   box-shadow: 0 10px 34px rgb(58 28 12 / 24%);
 }
 
+body .mantine-Notification-description {
+  color: var(--ink-soft);
+}
+
 body .mantine-Tooltip-tooltip {
   background: var(--panel);
   box-shadow: 0 3px 14px rgb(58 28 12 / 26%);

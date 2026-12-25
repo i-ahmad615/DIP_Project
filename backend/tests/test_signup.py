@@ -361,10 +361,87 @@ def test_the_email(server, monkeypatch, caplog):
     assert f"\n    {code}\n" in message.get_content()
     assert confirm(server, "signup", ticket, code).status_code == 201
 
-    monkeypatch.setattr(FakeGmail, "error", smtplib.SMTPRecipientsRefused({"b@lgu.edu.pk": (5, b"")}))
+    refused = smtplib.SMTPRecipientsRefused({"b@lgu.edu.pk": (550, b"")})
+    monkeypatch.setattr(FakeGmail, "error", refused)
     failed = sign_up(server, "b@lgu.edu.pk")
     assert failed.status_code == 503 and "could not be sent" in failed.json()["detail"]
     assert "SMTPRecipientsRefused" in caplog.text and "b@lgu" not in caplog.text
+
+
+@pytest.fixture
+def gmail(monkeypatch):
+    """Fails with the errors in the list, one after the other, and then works."""
+
+    class Gmail(FakeGmail):
+        errors, tries, waited = [], 0, []
+
+        def send_message(self, message):
+            Gmail.tries += 1
+            if Gmail.errors:
+                raise Gmail.errors.pop(0)
+            self.sent.append(message)
+
+    monkeypatch.setenv("MAIL_ADDRESS", "project@example.com")
+    monkeypatch.setenv("MAIL_APP_PASSWORD", "abcdefgh")
+    monkeypatch.setattr(main, "codes", Codes())
+    monkeypatch.setattr(robots, "BITS", 3)
+    monkeypatch.setattr(mail.smtplib, "SMTP_SSL", Gmail)
+    monkeypatch.setattr(mail.time, "sleep", Gmail.waited.append)
+    monkeypatch.setattr(FakeGmail, "sent", [])
+    return Gmail
+
+
+def test_an_email_is_tried_again(server, gmail, fresh):  # noqa: F811
+    gmail.errors = [TimeoutError(), smtplib.SMTPDataError(451, b"try later")]
+    assert sign_up(server).status_code == 202
+    assert (gmail.tries, len(gmail.sent), len(gmail.waited)) == (3, 1, 2)
+    assert fresh.page(1, 100, "problems")["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("errors", "tries", "why"),
+    [
+        ([TimeoutError()] * 9, 3, "Gmail could not be reached"),
+        ([smtplib.SMTPServerDisconnected()] * 9, 3, "Gmail could not be reached"),
+        ([smtplib.SMTPDataError(451, b"")] * 9, 3, "Gmail refused the email (451)"),
+        # These would fail in the same way again.
+        ([smtplib.SMTPDataError(550, b"")] * 9, 1, "Gmail refused the email (550)"),
+        ([smtplib.SMTPAuthenticationError(535, b"")] * 9, 1, "Gmail refused the app password (535)"),
+        ([smtplib.SMTPRecipientsRefused({EMAIL: (550, b"")})], 1, "Gmail refused this address (550)"),
+    ],
+)
+def test_an_email_that_was_given_up_is_not_lost(server, gmail, fresh, errors, tries, why):  # noqa: F811
+    gmail.errors = list(errors)
+    assert sign_up(server).status_code == 503
+    assert gmail.tries == tries
+    [entry] = fresh.page(1, 100, "problems")["entries"]
+    assert (entry["kind"], entry["person"]) == ("email_failed", f"{NAME} <{EMAIL}>")
+    assert (entry["target"], entry["detail"]) == ("code to sign up", why)
+
+
+def test_nobody_waits_long_for_an_email(server, gmail, monkeypatch):
+    """Gmail takes 15 seconds to not answer, so there is only time for one try."""
+    now = iter(range(0, 1000, 15))
+    monkeypatch.setattr(mail.time, "monotonic", lambda: next(now))
+    gmail.errors = [TimeoutError()] * 9
+    with pytest.raises(mail.NotSent):
+        mail.send(EMAIL, "subject", "text")
+    assert gmail.tries == 1
+
+
+def test_a_lost_code_for_a_new_password_is_noted(server, gmail, fresh):  # noqa: F811
+    """Nobody else would know: the answer is the same, so that it does not show who has an account."""
+    sign_in(server, "admin", PASSWORD)
+    add(server, NAME, email=EMAIL)
+    server.cookies.clear()
+    good = forget(server)
+    gmail.errors = [TimeoutError()] * 9
+    bad = forget(server)
+    assert (good.status_code, bad.status_code) == (202, 202) and set(bad.json()) == {"ticket"}
+    [entry] = fresh.page(1, 100, "problems")["entries"]
+    assert (entry["person"], entry["target"]) == (f"{NAME} <{EMAIL}>", "code for a new password")
+    codes = [e["detail"] for e in fresh.page(1, 100, "signups")["entries"]]
+    assert codes[1] == "" and "could not be sent" in codes[0]
 
 
 # The file with the accounts

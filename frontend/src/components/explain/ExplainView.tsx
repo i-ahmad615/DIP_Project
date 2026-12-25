@@ -10,6 +10,7 @@ import type { ColorChannel, ProcessRequest } from '../../api/types';
 import {
   currentOperation, currentParams, findEntry, needsSecond, secondImage, useStore, type Entry,
 } from '../../store';
+import { Problem } from '../Problem';
 import { ServerImage } from '../ServerImage';
 import { SettingsPanel } from '../SettingsPanel';
 import { TechniqueNav, TechniqueSelect } from '../TechniqueNav';
@@ -73,7 +74,7 @@ export default function ExplainView() {
   // A slider sends many values, so wait until it rests.
   const [task] = useDebouncedValue(useTask(), 160);
   const [channel, setChannel] = useState<ColorChannel>('red');
-  const { shown, picture, active, setActive, loading, error, load } = useExplanation(task, channel);
+  const { shown, picture, active, setActive, loading, problem, load } = useExplanation(task, channel);
   const entries = useStore((state) => state.entries);
   const { presenting, canPresent, toggle } = usePresenting();
 
@@ -282,7 +283,9 @@ export default function ExplainView() {
           </>
         ) : (
           <div className={classes.empty}>
-            {error ?? (task ? <Loader aria-label="Calculating" /> : 'This technique needs a second image. Choose or upload one in the settings.')}
+            {problem && <Problem centered text={problem.text} onRetry={problem.retry} />}
+            {!problem && task && <Loader aria-label="Calculating" />}
+            {!task && 'This technique needs a second image. Choose or upload one in the settings.'}
           </div>
         )}
       </div>

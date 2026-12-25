@@ -35,8 +35,19 @@ TEXTS = {
         "Nobody can change your password without this code.",
     ),
 }
+# What administrators read about an email that was not sent.
+NAMES = {"signup": "code to sign up", "reset": "code for a new password"}
 WRONG = "This code is not correct. Look at the newest email, or ask for a new code."
 SYSTEM = "Digital Image Enhancement and Analysis System of Lahore Garrison University"
+
+
+class EmailFailed(AccountError):
+    """An email was given up after several tries. ``what`` and ``why`` are for administrators."""
+
+    def __init__(self, what: str, why: str):
+        super().__init__("The email could not be sent. Try again later, or contact the admin.", 503)
+        self.what = what
+        self.why = why
 
 
 def _sign(key: str, purpose: str, content: str, code: str) -> str:
@@ -80,18 +91,18 @@ class Codes:
         ticket = f"{content}.{_sign(key, purpose, content, code)}"
         return code, f"{ticket}.{_seal(key, ticket)}"
 
-    def _send(self, email: str, subject: str, text: str) -> None:
+    def _send(self, what: str, email: str, subject: str, text: str) -> None:
         if not all(limit.take(email) for limit in self._to_person) or not self._all.take("all"):
             raise AccountError("Too many emails were sent already. Try again later.", 429)
         try:
             mail.send(email, subject, text)
         except mail.NotSent as error:
-            text = "The email could not be sent. Try again later, or contact the admin."
-            raise AccountError(text, 503) from error
+            raise EmailFailed(what, str(error)) from error
 
     def send(self, purpose: str, email: str, code: str) -> None:
         action, warning = TEXTS[purpose]
         self._send(
+            NAMES[purpose],
             email,
             f"{code} is your code",
             f"Your code to {action} the {SYSTEM}:\n\n    {code}\n\n"
@@ -102,6 +113,7 @@ class Codes:
     def explain_taken(self, email: str) -> None:
         """Instead of a code. Only the owner of the address learns that there is an account."""
         self._send(
+            "note about an existing account",
             email,
             "You already have an account",
             f"{SYSTEM}\n\n"

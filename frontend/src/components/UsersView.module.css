@@ -28,6 +28,28 @@
   font-weight: 600;
 }
 
+/* The heading of the list, with the search next to it. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  gap: 10px 16px;
+}
+
+.top h2 {
+  margin: 0;
+}
+
+.search {
+  width: 290px;
+}
+
+.search input::placeholder {
+  color: var(--ink-soft);
+}
+
 .page h2 span {
   color: var(--ink-soft);
   font-weight: 400;
@@ -112,6 +134,10 @@
 
   .form {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search {
+    width: 100%;
   }
 
   /* Each user takes two lines instead of one wide row. */

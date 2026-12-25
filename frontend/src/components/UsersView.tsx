@@ -1,12 +1,16 @@
 import { Button, Checkbox, PasswordInput, Select, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { IconSearch } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { addUser, changeUser, deleteUser, listUsers } from '../api/client';
+import { textOf } from '../api/errors';
 import type { User } from '../api/types';
 import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
 import { useSession } from '../session';
 import { showError, useStore } from '../store';
 import { MaintenanceSwitch } from './MaintenanceControls';
+import { Pages, SIZES } from './Pages';
+import { Problem } from './Problem';
 import classes from './UsersView.module.css';
 import { Window } from './Window';
 import frame from './Window.module.css';
@@ -17,7 +21,6 @@ const ROLES = [
 ];
 
 const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
-const textOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 type AddField = 'name' | 'email' | 'password';
 
@@ -222,6 +225,12 @@ function DeleteUser({ user, onDeleted, onClose }: {
   );
 }
 
+/** Whether every typed word is part of the name or the email address, in any order. */
+function fits(user: User, typed: string) {
+  const text = `${user.name} ${user.email ?? ''}`.toLowerCase();
+  return typed.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+}
+
 interface Dialog {
   kind: 'password' | 'email' | 'delete';
   user: User;
@@ -240,6 +249,14 @@ export function UsersView() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [problem, setProblem] = useState('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [typed, setTyped] = useState('');
+  const [size, setSize] = useState(SIZES[0]);
+  const [wanted, setWanted] = useState(1);
+
+  const found = users?.filter((user) => fits(user, typed)) ?? [];
+  // There can be fewer pages than a moment ago, after a user was deleted.
+  const page = Math.min(wanted, Math.max(1, Math.ceil(found.length / Number(size))));
+  const rows = found.slice((page - 1) * Number(size), page * Number(size));
 
   async function load() {
     setProblem('');
@@ -250,6 +267,13 @@ export function UsersView() {
     }
   }
   useEffect(() => void load(), []);
+
+  /** New users are the last ones, so that is the page to show. */
+  function add(user: User) {
+    setUsers((list) => [...(list ?? []), user]);
+    setTyped('');
+    setWanted(Infinity);
+  }
 
   const show = (changed: User) =>
     setUsers((list) => list?.map((item) => (item.id === changed.id ? changed : item)) ?? null);
@@ -276,23 +300,40 @@ export function UsersView() {
       </p>
       <section aria-labelledby="add-user">
         <h2 id="add-user">Add a user</h2>
-        <AddUser onAdded={(user) => setUsers((list) => [...(list ?? []), user])} />
+        <AddUser onAdded={add} />
       </section>
       <section aria-labelledby="maintenance">
         <h2 id="maintenance">Maintenance</h2>
         <MaintenanceSwitch />
       </section>
       <section aria-labelledby="all-users">
-        <h2 id="all-users">
-          All users{users && <span className="tabular"> ({users.length})</span>}
-        </h2>
-        {problem && (
-          <p role="alert">
-            {problem} <Button size="xs" variant="default" onClick={() => void load()}>Try again</Button>
-          </p>
-        )}
+        <div className={classes.top}>
+          <h2 id="all-users">
+            All users
+            {users && <span className="tabular"> ({users.length.toLocaleString('en-US')})</span>}
+          </h2>
+          {users && (
+            <TextInput
+              className={classes.search}
+              type="search"
+              aria-label="Search the users"
+              placeholder="Name or email"
+              leftSection={<IconSearch size={18} aria-hidden />}
+              maxLength={100}
+              value={typed}
+              onChange={(event) => {
+                setTyped(event.currentTarget.value);
+                setWanted(1);
+              }}
+            />
+          )}
+        </div>
+        {problem && <Problem text={problem} onRetry={() => void load()} />}
         {!users && !problem && <p className="muted">Loading the users…</p>}
-        {users && (
+        {users && found.length === 0 && (
+          <p className="muted" role="status">Nobody fits this search.</p>
+        )}
+        {found.length > 0 && (
           <table className={classes.table}>
             <thead>
               <tr>
@@ -303,7 +344,7 @@ export function UsersView() {
               </tr>
             </thead>
             <tbody>
-              {users.map((user) => {
+              {rows.map((user) => {
                 const isMe = user.id === me;
                 const who = user.email ?? user.name;
                 return (
@@ -370,6 +411,18 @@ export function UsersView() {
               })}
             </tbody>
           </table>
+        )}
+        {found.length > 0 && (
+          <Pages
+            page={page}
+            size={size}
+            total={found.length}
+            onPage={setWanted}
+            onSize={(value) => {
+              setSize(value);
+              setWanted(1);
+            }}
+          />
         )}
       </section>
       <Window

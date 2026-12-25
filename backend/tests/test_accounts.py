@@ -28,6 +28,7 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "attempts", Attempts())
     monkeypatch.setattr(main, "blocked", Limit("login-blocked", 1, Attempts.WINDOW))
     monkeypatch.setattr(main, "own_changes", Limit("own-changes", 10, 24 * 60 * 60))
+    monkeypatch.setattr(main, "failed_jobs", Limit("failed-jobs", 1, 60 * 60))
     log = Activity(LocalDatabase(tmp_path / "activity.db"))
     monkeypatch.setattr(main, "activity", log)
     return log

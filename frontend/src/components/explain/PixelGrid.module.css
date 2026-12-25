@@ -67,10 +67,6 @@
   place-items: center;
 }
 
-.cell[data-outside] {
-  opacity: 0.38;
-}
-
 .window,
 .spot {
   position: absolute;

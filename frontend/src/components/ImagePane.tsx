@@ -1,8 +1,10 @@
 import { Loader } from '@mantine/core';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { PREVIEW_SIZE } from '../api/client';
+import { canRetry, textOf } from '../api/errors';
 import type { Entry } from '../store';
 import classes from './ImagePane.module.css';
+import { Problem } from './Problem';
 import { ServerImage } from './ServerImage';
 import { useSize, type ZoomControl } from './useZoom';
 
@@ -68,7 +70,14 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
     : PREVIEW_SIZES.find((side) => longest <= side || shown <= side * 1.25);
 
   const [loaded, setLoaded] = useState('');
-  const [lost, setLost] = useState('');
+  /** Another preview of the same image can still be there. */
+  const view = `${image.id} ${previewSize}`;
+  const [failed, setFailed] = useState<{ view: string; reason: unknown } | null>(null);
+  const problem = failed?.view === view ? failed : null;
+  function retry() {
+    setLoaded('');
+    setFailed(null);
+  }
 
   return (
     <div
@@ -81,7 +90,7 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
       onPointerCancel={stopDragging}
       onDoubleClick={zoom.reset}
     >
-      {size.width > 0 && (
+      {size.width > 0 && !problem && (
         <ServerImage
           className={classes.image}
           imageId={image.id}
@@ -89,7 +98,7 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
           alt={`${entry.title}${entry.detail ? `, ${entry.detail}` : ''}`}
           draggable={false}
           onLoad={() => setLoaded(image.id)}
-          onLost={() => setLost(image.id)}
+          onLost={(reason) => setFailed({ view, reason })}
           style={{
             width,
             height,
@@ -99,13 +108,18 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
           }}
         />
       )}
-      {loaded !== image.id && (
+      {problem && (
+        <div className={classes.problem} onPointerDown={(event) => event.stopPropagation()}>
+          <Problem
+            centered
+            text={textOf(problem.reason)}
+            onRetry={canRetry(problem.reason) ? retry : undefined}
+          />
+        </div>
+      )}
+      {loaded !== image.id && !problem && (
         <span className={classes.loading}>
-          {lost === image.id ? (
-            'This image is no longer on the server. Upload it again to continue.'
-          ) : (
-            <Loader size="sm" role="status" aria-label="Loading image" />
-          )}
+          <Loader size="sm" role="status" aria-label="Loading image" />
         </span>
       )}
       {label && (

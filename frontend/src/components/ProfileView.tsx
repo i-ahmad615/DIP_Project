@@ -2,13 +2,13 @@ import { Button, PasswordInput, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useState, type FormEvent } from 'react';
 import { changeOwnName, changeOwnPassword, deleteOwnAccount } from '../api/client';
+import { textOf } from '../api/errors';
 import { MIN_PASSWORD, TOO_SHORT } from '../passwords';
 import { endSession, useSession } from '../session';
 import classes from './ProfileView.module.css';
 import { Window } from './Window';
 import frame from './Window.module.css';
 
-const textOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /** Sends a form, and keeps what is wrong with one of its fields. */
 function useSending<Field extends string>() {

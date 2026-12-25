@@ -1,10 +1,13 @@
 import { notifications } from '@mantine/notifications';
+import { createElement } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { openPage, useAddress, type Page, type View } from './address';
 import * as api from './api/client';
+import { canRetry, LockedOutError, textOf } from './api/errors';
 import { forget, isKnown, recall } from './api/history';
 import type { Condition, ImageInfo, Operation, Param, Params, Sample } from './api/types';
+import { Problem } from './components/Problem';
 import { followTechnique, followUpload } from './progress';
 import { useSession } from './session';
 
@@ -106,14 +109,39 @@ const INITIAL: State = {
 };
 
 export function showError(error: unknown, subject?: string) {
-  if (error instanceof api.LockedOutError) return;
-  const reason = error instanceof Error ? error.message : String(error);
+  if (error instanceof LockedOutError) return;
+  const reason = textOf(error);
   notifications.show({
     color: 'red',
     title: 'Something went wrong',
     message: subject ? `${subject}: ${reason}` : reason,
     autoClose: 7000,
   });
+}
+
+/** Messages with a button that sends a file again. They must not be left for the next person. */
+const failedUploads = new Set<string>();
+
+/** Like ``showError``, but nobody has to look for the file again. */
+function offerUpload(error: unknown, file: File, again: () => void) {
+  if (error instanceof LockedOutError || !canRetry(error)) {
+    showError(error, file.name);
+    return;
+  }
+  const id = notifications.show({
+    color: 'red',
+    title: 'Something went wrong',
+    message: createElement(Problem, {
+      text: `${file.name}: ${textOf(error)}`,
+      onRetry: () => {
+        notifications.hide(id);
+        again();
+      },
+    }),
+    autoClose: 20_000,
+    onClose: () => failedUploads.delete(id),
+  });
+  failedUploads.add(id);
 }
 
 /** Everything that refers to these images, without them. */
@@ -211,9 +239,9 @@ export const useStore = create<State & Actions>()(
                 });
               }
             } catch (error) {
-              showError(error, file.name);
+              offerUpload(error, file, () => void get().upload([file], use));
               // Nobody is logged in for the other files.
-              if (error instanceof api.LockedOutError) break;
+              if (error instanceof LockedOutError) break;
             }
             progress.next(index);
           }
@@ -344,6 +372,7 @@ export const useStore = create<State & Actions>()(
         clear: async () => {
           const ids = get().entries.map((entry) => entry.image.id);
           const { status, operations, samples, uploadLimit } = get();
+          failedUploads.forEach((id) => notifications.hide(id));
           set({ ...INITIAL, status, operations, samples, uploadLimit });
           // With accounts, the server deletes the images as a part of the logout.
           if (!useSession.getState().hasAccounts) {

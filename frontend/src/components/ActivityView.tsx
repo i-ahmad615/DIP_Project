@@ -1,11 +1,14 @@
-import { Button, Pagination, SegmentedControl, Select, TextInput } from '@mantine/core';
+import { Button, SegmentedControl, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconRefresh, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { clearActivity, listActivity } from '../api/client';
+import { textOf } from '../api/errors';
 import type { Activity, ActivityGroup, ActivityPage } from '../api/types';
 import { showError } from '../store';
 import classes from './ActivityView.module.css';
+import { Pages, SIZES } from './Pages';
+import { Problem } from './Problem';
 import { Window } from './Window';
 import frame from './Window.module.css';
 
@@ -15,8 +18,8 @@ const GROUPS: { value: ActivityGroup | 'all'; label: string }[] = [
   { value: 'signups', label: 'Sign-ups' },
   { value: 'users', label: 'Users' },
   { value: 'images', label: 'Images' },
+  { value: 'problems', label: 'Problems' },
 ];
-const SIZES = ['25', '50', '100'];
 
 /** What happened, in words. The details are shown below it. */
 const TEXTS: Record<string, (target: string) => string> = {
@@ -45,8 +48,10 @@ const TEXTS: Record<string, (target: string) => string> = {
   sample: (target) => `Opened the sample “${target}”`,
   technique: (target) => `Applied ${target}`,
   download: (target) => `Downloaded an image (${target})`,
+  email_failed: (target) => `Did not get an email (${target})`,
+  job_failed: (target) => `Work in the background failed: ${target}`,
 };
-const REFUSED = ['failed', 'blocked'];
+const REFUSED = ['failed', 'blocked', 'email_failed', 'job_failed'];
 
 const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 const time = new Intl.DateTimeFormat('en-US', { timeStyle: 'medium' });
@@ -86,11 +91,17 @@ function Row({ entry }: { entry: Activity }) {
         {details && <span className={classes.small}>{details}</span>}
       </td>
       <td className={classes.from}>
-        {entry.browser || 'Unknown browser'}
-        <span className={classes.small}>{entry.address}</span>
+        {/* The server itself has no browser. */}
+        {entry.browser || (entry.address && 'Unknown browser')}
+        {entry.address && <span className={classes.small}>{entry.address}</span>}
       </td>
     </tr>
   );
+}
+
+function emptyText(group: ActivityGroup | 'all', search: string) {
+  if (group === 'problems' && !search) return 'There are no problems.';
+  return search || group !== 'all' ? 'Nothing fits this filter.' : 'Nothing has happened yet.';
 }
 
 /** Deletes the whole log, after asking. */
@@ -158,7 +169,7 @@ export function ActivityView() {
       },
       (error: unknown) => {
         if (stop.signal.aborted) return;
-        setProblem(error instanceof Error ? error.message : String(error));
+        setProblem(textOf(error));
         setBusy(false);
       },
     );
@@ -173,7 +184,6 @@ export function ActivityView() {
   const refresh = () => change(setRound)(round + 1);
   const pages = found ? Math.ceil(found.total / Number(size)) : 0;
   const shown = found?.page ?? 1;
-  const first = (shown - 1) * Number(size) + 1;
 
   return (
     <div className={classes.page}>
@@ -213,15 +223,11 @@ export function ActivityView() {
         </Button>
       </div>
 
-      {problem && (
-        <p role="alert">
-          {problem} <Button size="xs" variant="default" onClick={refresh}>Try again</Button>
-        </p>
-      )}
+      {problem && <Problem text={problem} onRetry={refresh} />}
       {!found && !problem && <p className="muted">Loading the activity…</p>}
       {found && found.entries.length === 0 && (
         <p className={classes.empty} role="status">
-          {search || group !== 'all' ? 'Nothing fits this filter.' : 'Nothing has happened yet.'}
+          {emptyText(group, search)}
         </p>
       )}
       {found && found.entries.length > 0 && (
@@ -240,32 +246,13 @@ export function ActivityView() {
               {found.entries.map((entry) => <Row key={entry.id} entry={entry} />)}
             </tbody>
           </table>
-          <div className={classes.footer}>
-            <p className="tabular" role="status">
-              {first} to {first + found.entries.length - 1} of {found.total.toLocaleString('en-US')}
-            </p>
-            {pages > 1 && (
-              <Pagination
-                total={pages}
-                value={shown}
-                onChange={setPage}
-                siblings={1}
-                boundaries={1}
-                radius="xl"
-                getControlProps={(control) => ({ 'aria-label': `${control} page` })}
-                getItemProps={(number) => ({ 'aria-label': `Page ${number}` })}
-              />
-            )}
-            <Select
-              className={classes.size}
-              size="sm"
-              label="Rows"
-              data={SIZES}
-              value={size}
-              allowDeselect={false}
-              onChange={(value) => change(setSize)(value ?? SIZES[0])}
-            />
-          </div>
+          <Pages
+            page={shown}
+            size={size}
+            total={found.total}
+            onPage={setPage}
+            onSize={change(setSize)}
+          />
         </>
       )}
     </div>

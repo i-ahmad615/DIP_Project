@@ -1,3 +1,5 @@
+import { RefusedError } from './errors';
+
 /** Safari refuses larger canvases. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
@@ -8,7 +10,7 @@ export async function fitUpload(file: File, limit: number): Promise<File> {
     bitmap = await createImageBitmap(file);
   } catch {
     const megabytes = Math.floor(limit / 1_000_000);
-    throw new Error(
+    throw new RefusedError(
       `Files of this type can be up to ${megabytes} MB here. Save it as JPG and try again.`,
     );
   }
@@ -32,5 +34,5 @@ export async function fitUpload(file: File, limit: number): Promise<File> {
       return new File([copy], `${name}.jpg`, { type: 'image/jpeg' });
     }
   }
-  throw new Error('This image is too large to upload here.');
+  throw new RefusedError('This image is too large to upload here.');
 }

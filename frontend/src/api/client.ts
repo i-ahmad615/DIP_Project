@@ -1,4 +1,5 @@
 import { endSession, useSession } from '../session';
+import { LockedOutError, LostImageError, OfflineError, RefusedError } from './errors';
 import { fitUpload } from './fitUpload';
 import {
   addHistory, forgetAll, historyOf, previewUrl, remember, shownOf, type Shown, type Step,
@@ -20,22 +21,6 @@ import type {
   SessionInfo,
   User,
 } from './types';
-
-/** The server could not be reached at all, as opposed to refusing a request. */
-export class OfflineError extends Error {
-  constructor() {
-    super('The server is not responding. Try again in a moment.');
-  }
-}
-
-/**
- * The person has to log in first, or the site is under maintenance. Another page then takes
- * the place of this one and says so.
- */
-export class LockedOutError extends Error {}
-
-/** The server no longer has an image that the request is about. */
-class LostImageError extends Error {}
 
 /** Ends together with everything that the person who is here now has asked for. */
 let visit = new AbortController();
@@ -89,7 +74,10 @@ async function checked(response: Response, signal: AbortSignal): Promise<Respons
     throw new LockedOutError(body.detail);
   }
   if (response.status === 410) throw new LostImageError(body?.detail);
-  if (typeof body?.detail === 'string') throw new Error(body.detail);
+  if (typeof body?.detail === 'string') {
+    const isRefused = response.status < 500 && response.status !== 429;
+    throw new (isRefused ? RefusedError : Error)(body.detail);
+  }
   if (response.status >= 502) throw new OfflineError();
   if (response.status === 500 && body === null) throw new OfflineError();
   throw new Error('The server could not complete this request.');

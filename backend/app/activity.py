@@ -32,6 +32,8 @@ GROUPS = {
         "renamed", "password_changed", "account_deleted", "closed", "opened", "cleared",
     ),
     "images": ("upload", "sample", "technique", "download"),
+    # Work that was given up. Nobody waits for it, so otherwise it would fail unnoticed.
+    "problems": ("email_failed", "job_failed"),
 }  # fmt: skip
 # How many of the newest entries are kept. Counted separately, so that wrong passwords
 # or a busy lesson cannot push out what administrators have changed.

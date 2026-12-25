@@ -13,19 +13,33 @@ export interface Box {
   height: number;
 }
 
-function colors(value: number, tint: Grid['tint'], strongest: number): CSSProperties {
+/** How much of its color a cell keeps that lies outside the image. */
+const FADED = 0.38;
+
+/** Black or white. One of them always has a contrast of at least 4.5 to the color behind it. */
+function textOn(color: number[]) {
+  const [r, g, b] = color.map((value) => {
+    const part = value / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  // The luminance of WCAG. At 0.179, both have the same contrast.
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
+}
+
+function colors(value: number, tint: Grid['tint'], strongest: number, faded: boolean): CSSProperties {
   if (tint === 'signed') {
     const strength = strongest ? Math.round((Math.abs(value) / strongest) * 42) : 0;
     const hue = value < 0 ? 'var(--mark)' : 'var(--accent)';
     return { background: `color-mix(in srgb, ${hue} ${strength}%, white)` };
   }
   const level = Math.max(0, Math.min(255, value));
-  const [r, g, b] =
+  const full =
     tint === 'gray'
       ? [level, level, level]
       : [tint === 'red' ? level : 0, tint === 'green' ? level : 0, tint === 'blue' ? level : 0];
-  const light = 0.299 * r + 0.587 * g + 0.114 * b > (tint === 'gray' ? 128 : 105);
-  return { background: `rgb(${r} ${g} ${b})`, color: light ? '#000' : '#fff' };
+  // Only the color fades, not the number, so that it can still be read.
+  const color = faded ? full.map((part) => Math.round(255 - (255 - part) * FADED)) : full;
+  return { background: `rgb(${color.join(' ')})`, color: textOn(color) };
 }
 
 interface CellsProps {
@@ -48,13 +62,13 @@ const Cells = memo(function Cells({ grid, readable, imageSize, filled }: CellsPr
       const x = left + column;
       const y = top + row;
       const outside =
-        imageSize && (x < 0 || y < 0 || x >= imageSize[0] || y >= imageSize[1]);
+        imageSize !== undefined &&
+        (x < 0 || y < 0 || x >= imageSize[0] || y >= imageSize[1]);
       return (
         <span
           key={index}
           className={classes.cell}
-          data-outside={outside || undefined}
-          style={colors(value, tint, strongest)}
+          style={colors(value, tint, strongest, outside)}
         >
           {readable && written(value)}
         </span>

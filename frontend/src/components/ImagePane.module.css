@@ -49,17 +49,23 @@
   right: 10px;
 }
 
-/* Appears only when loading takes long enough to notice. */
-.loading {
+.loading,
+.problem {
   position: absolute;
   display: grid;
-  animation: appear 0.15s 0.25s both;
   inset: 0;
   padding: 24px;
   place-items: center;
-  color: var(--ink-soft);
-  text-align: center;
+}
+
+/* Appears only when loading takes long enough to notice. */
+.loading {
+  animation: appear 0.15s 0.25s both;
   pointer-events: none;
+}
+
+.problem {
+  cursor: default;
 }
 
 @keyframes appear {

@@ -12,7 +12,7 @@ export type SessionInfo =
   | (Accounts & { user: null; seconds_left: null })
   | (Accounts & { user: User; seconds_left: number });
 
-export type ActivityGroup = 'logins' | 'signups' | 'users' | 'images';
+export type ActivityGroup = 'logins' | 'signups' | 'users' | 'images' | 'problems';
 
 /** One line of the activity log. */
 export interface Activity {

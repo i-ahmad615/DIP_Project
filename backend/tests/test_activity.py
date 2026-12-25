@@ -139,6 +139,27 @@ def test_work_goes_on_when_the_log_cannot_be_written(server, monkeypatch, fresh)
     assert answer.status_code == 503 and "activity log" in answer.json()["detail"]
 
 
+def test_a_job_that_fails_is_written_down(server, monkeypatch, fresh, caplog):  # noqa: F811
+    done = []
+
+    def fail():
+        raise KeyError("something unexpected")
+
+    monkeypatch.setattr(fresh, "keep", fail)
+    monkeypatch.setattr(main.store, "forget_left", lambda: done.append(True))
+    assert sign_in(server).status_code == 200
+    assert server.get("/api/status").status_code == 200
+    # The person notices nothing, and the job after it is done as well.
+    assert len(done) == 2
+    # Only once an hour, because this job runs after every answer.
+    assert short(fresh, group="problems") == [
+        ("job_failed", "Server", "Saving the activity log", "KeyError")
+    ]
+    [entry] = entries(fresh, group="problems")
+    assert (entry["address"], entry["browser"]) == ("", "")
+    assert "Saving the activity log has failed" in caplog.text
+
+
 # Reading it
 
 

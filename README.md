@@ -88,12 +88,16 @@ time.
   deletion need the current password. The only administrator cannot be deleted.
 - Administrators see the page **Users**. There they add people with a name, an email
   address, and a password, choose who else is an administrator, set new passwords, and
-  delete accounts.
+  delete accounts. The list has pages, and a search by name or email address.
 - Administrators also see the page **Activity**: who logged in or out, wrong passwords,
   sign-ups, changes to accounts, and which techniques were applied to images, with the time,
   the network address, and the browser. Names of files and typed passwords are not written
   down. Entries are kept for up to 90 days. **Clear log** deletes all of them at once. A new
   entry then says who did that.
+- The filter **Problems** on that page shows what the server could not finish: emails that
+  were not sent, with the person and the reason, and work in the background that failed. An
+  email is tried up to three times before that. It is not sent later, because its code is
+  only valid for 10 minutes. The person can ask for a new one.
 - With the switch **Under maintenance** on the page **Users**, administrators can close the
   site for a while. Everybody else then sees the page "Under maintenance", which opens the
   site again by itself afterwards. Nobody loses images, and administrators can still log in.
@@ -281,7 +285,7 @@ backend/
     samples/                sample images
     start/                  ready-made files for the start page
     static/                 built interface (generated)
-  tests/                    tests for the techniques and the routes
+  tests/                    tests for the techniques and the routes, and a load test
   vercel.json               addresses, headers, and settings for the online version
 frontend/
   src/
@@ -315,6 +319,19 @@ cd backend && python -m pytest
 
 The filters are compared with separate NumPy calculations written directly from
 the formulas (`backend/tests/reference.py`).
+
+To see how many people can use the application at the same time, run the load test. It
+takes about a minute:
+
+```bash
+cd backend && python tests/load.py
+```
+
+It starts a server of its own on this computer, with accounts that are deleted afterwards,
+and lets 5, 10, 20, 40, and 80 people upload photos and apply techniques. For each step, it
+shows how long the answers took and how many failed. Run it before and after a larger change
+to see whether the application became slower. It never uses the online version: that would
+use up the limits of the free plan, and the numbers there would be different.
 
 ## Changing the interface
 

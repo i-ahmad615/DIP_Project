@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { explainPixels } from '../../api/client';
+import { canRetry, textOf } from '../../api/errors';
 import type { ColorChannel, Figure, ProcessRequest } from '../../api/types';
 
 export interface Place {
@@ -20,7 +21,7 @@ export function useExplanation(taskKey: string | null, channel: ColorChannel) {
   const [picture, setPicture] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ text: string; retry?: () => void } | null>(null);
 
   const turn = useRef(0);
   const pictureOf = useRef('');
@@ -30,9 +31,9 @@ export function useExplanation(taskKey: string | null, channel: ColorChannel) {
   const load = useCallback(
     async (target: Place | null) => {
       const mine = ++turn.current;
+      setProblem(null);
       if (!taskKey) {
         setShown(null);
-        setError(null);
         return;
       }
       const task = JSON.parse(taskKey) as ProcessRequest;
@@ -57,11 +58,11 @@ export function useExplanation(taskKey: string | null, channel: ColorChannel) {
         place.current = { imageId: task.image_id, x: figure.place[0], y: figure.place[1] };
         setShown({ figure, task });
         setActive(figure.active);
-        setError(null);
       } catch (reason) {
         if (mine !== turn.current) return;
         setShown(null);
-        setError(reason instanceof Error ? reason.message : String(reason));
+        const retry = canRetry(reason) ? () => void load(target) : undefined;
+        setProblem({ text: textOf(reason), retry });
       }
       setLoading(false);
     },
@@ -70,5 +71,5 @@ export function useExplanation(taskKey: string | null, channel: ColorChannel) {
 
   useEffect(() => void load(null), [load]);
 
-  return { shown, picture, active, setActive, loading, error, load };
+  return { shown, picture, active, setActive, loading, problem, load };
 }

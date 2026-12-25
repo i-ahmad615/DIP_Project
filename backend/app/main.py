@@ -9,7 +9,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,7 +36,7 @@ from .accounts import (
     from_environment, label,
 )  # fmt: skip
 from .catalog import SAMPLES, START_DIR
-from .codes import WRONG, Codes
+from .codes import WRONG, Codes, EmailFailed
 from .database import Unavailable, request_token
 from .limits import Limit
 from .maintenance import Closed
@@ -111,6 +111,8 @@ attempts = Attempts()
 blocked = Limit("login-blocked", 1, Attempts.WINDOW)
 # Every change of an account is a save, and one person must not use up those of all others.
 own_changes = Limit("own-changes", 10, 24 * 60 * 60)
+# Some jobs run after every answer. One that always fails must not fill the activity log.
+failed_jobs = Limit("failed-jobs", 1, 60 * 60)
 codes = Codes()
 robots = Robots()
 log = logging.getLogger(__name__)
@@ -140,7 +142,7 @@ async def protect(request: Request, call_next) -> Response:
     request_token.set(request.headers.get("x-vercel-oidc-token"))
     request.state.later = later = BackgroundTasks()
     if ON_VERCEL:
-        later.add_task(shared.check)
+        later.add_task(_job, "Checking the shared values", shared.check)
     response = await require_sign_in(request) or await call_next(request)
     for name, value in SAFE_HEADERS.items():
         response.headers[name] = value
@@ -149,11 +151,24 @@ async def protect(request: Request, call_next) -> Response:
     if "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = "no-store"
     if activity:
-        later.add_task(activity.keep)
+        later.add_task(_job, "Saving the activity log", activity.keep)
     if accounts:
-        later.add_task(store.forget_left)
+        later.add_task(_job, "Deleting images after a logout", store.forget_left)
     response.background = later
     return response
+
+
+def _job(name: str, work: Callable[[], None]) -> None:
+    """Do something after the answer. Nobody sees when it fails, so the activity log tells it.
+
+    The jobs after it are done in any case.
+    """
+    try:
+        work()
+    except Exception as error:
+        log.exception("%s has failed", name)
+        if failed_jobs.take(name):
+            _note(None, "job_failed", "Server", name, type(error).__name__)
 
 
 async def require_sign_in(request: Request) -> Response | None:
@@ -187,13 +202,16 @@ def _require_open(user: User | None = None) -> None:
         raise Closed
 
 
-def _note(request: Request, kind: str, who: str, target: str = "", detail: str = "") -> None:
+def _note(
+    request: Request | None, kind: str, who: str, target: str = "", detail: str = ""
+) -> None:
     """Write something into the activity log. It never stops what the person wanted to do."""
     if activity is None:
         return
+    address = _address(request) if request else ""
+    agent = request.headers.get("user-agent", "") if request else ""
     try:
-        agent = request.headers.get("user-agent", "")
-        activity.add(kind, who, target, detail, _address(request), agent)
+        activity.add(kind, who, target, detail, address, agent)
     except (sqlite3.Error, OSError, Unavailable) as error:
         log.error("The activity log cannot be written: %s", type(error).__name__)
 
@@ -491,6 +509,16 @@ def new_puzzle() -> dict[str, str | int]:
     return robots.new_puzzle(_used_accounts().key())
 
 
+@contextmanager
+def _telling_admins(request: Request, person: str) -> Iterator[None]:
+    """An email that was given up does not get lost. Administrators see it under "Problems"."""
+    try:
+        yield
+    except EmailFailed as error:
+        _note(request, "email_failed", person, error.what, error.why)
+        raise
+
+
 def _require_person(people: Accounts, proof: Proof) -> None:
     if not robots.is_solved(people.key(), proof.puzzle, proof.answers):
         raise AccountError("Tick “I'm not a robot” again.")
@@ -509,10 +537,11 @@ def sign_up(request: Request, details: SignUp) -> dict[str, str]:
     content = {"email": email, "name": name}
     code, ticket = codes.new(people.key(), "signup", content, _address(request))
     taken = people.owner_of(email) is not None
-    if taken:
-        codes.explain_taken(email)
-    else:
-        codes.send("signup", email, code)
+    with _telling_admins(request, label(name, email)):
+        if taken:
+            codes.explain_taken(email)
+        else:
+            codes.send("signup", email, code)
     problem = "There is an account already" if taken else ""
     _note(request, "signup_code", label(name, email), detail=problem)
     return {"ticket": ticket}
@@ -546,14 +575,15 @@ def reset_password(request: Request, details: Reset) -> dict[str, str]:
         problem = ""
         try:
             if people.find(email):
-                codes.send("reset", email, code)
+                with _telling_admins(request, people.known_as(email)):
+                    codes.send("reset", email, code)
             else:
                 problem = "There is no such account"
         except (AccountError, Unavailable) as error:
             problem = str(error)
         _note(request, "reset_code", people.known_as(email), detail=problem)
 
-    request.state.later.add_task(send)
+    request.state.later.add_task(_job, "Sending an email", send)
     return {"ticket": ticket}
 
 
@@ -709,7 +739,7 @@ def show_activity(
     _: Administrator,
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     size: Annotated[int, Query(ge=10, le=100)] = 25,
-    group: Literal["logins", "signups", "users", "images"] | None = None,
+    group: Literal["logins", "signups", "users", "images", "problems"] | None = None,
     search: Annotated[str, Query(max_length=100)] = "",
 ) -> dict:
     """One page of the activity log, newest first."""
