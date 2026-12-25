@@ -59,7 +59,13 @@ PREVIEW_SIZE = 1600
 MAX_PREVIEW_BYTES = 2_000_000
 EXPLAIN_SIZE = 800
 
-app = FastAPI(title="Digital Image Enhancement and Analysis System")
+TITLE = "Digital Image Enhancement and Analysis System"
+app = FastAPI(title=TITLE, openapi_url=None)
+# A separate application, so that the sign-in check stands in front of "/api" only.
+# Vercel delivers the files of the interface itself, without waiting for this server,
+# but not when a middleware of the same application stands in front of them.
+api = FastAPI(title=TITLE)
+app.mount("/api", api)
 store = ImageStore(MEMORY_LIMIT)
 accounts = from_environment()
 attempts = Attempts()
@@ -70,11 +76,11 @@ COOKIE = "session"
 OPEN_PATHS = {"/api/session", "/api/limits"}
 
 
-@app.middleware("http")
+@api.middleware("http")
 async def require_sign_in(request: Request, call_next):
     request_token.set(request.headers.get("x-vercel-oidc-token"))
     path = request.url.path
-    if accounts and path.startswith("/api/") and path not in OPEN_PATHS:
+    if accounts and path not in OPEN_PATHS:
         try:
             user = await run_in_threadpool(accounts.user_of, request.cookies.get(COOKIE))
         except (AccountError, Unavailable) as error:
@@ -85,8 +91,8 @@ async def require_sign_in(request: Request, call_next):
     return await call_next(request)
 
 
-@app.exception_handler(AccountError)
-@app.exception_handler(Unavailable)
+@api.exception_handler(AccountError)
+@api.exception_handler(Unavailable)
 def no_accounts(request: Request, error: AccountError | Unavailable) -> JSONResponse:
     if isinstance(error, AccountError):
         return JSONResponse({"detail": str(error)}, error.status)
@@ -176,7 +182,7 @@ def _start_session(response: Response, user: User) -> None:
     )
 
 
-@app.get("/api/session")
+@api.get("/session")
 def current_session(request: Request) -> dict:
     """Who is signed in, and whether accounts are used at all."""
     if accounts is None:
@@ -186,7 +192,7 @@ def current_session(request: Request) -> dict:
     return {"accounts": True, "user": user and user.describe()}
 
 
-@app.post("/api/session")
+@api.post("/session")
 def sign_in(request: Request, response: Response, details: SignIn) -> dict:
     if accounts is None:
         raise HTTPException(404, "This server is used without accounts.")
@@ -201,7 +207,7 @@ def sign_in(request: Request, response: Response, details: SignIn) -> dict:
     return user.describe()
 
 
-@app.delete("/api/session", status_code=204)
+@api.delete("/session", status_code=204)
 def sign_out() -> Response:
     response = Response(status_code=204)
     response.delete_cookie(COOKIE)
@@ -219,17 +225,17 @@ def administrator(request: Request) -> User:
 Administrator = Annotated[User, Depends(administrator)]
 
 
-@app.get("/api/users")
+@api.get("/users")
 def list_users(actor: Administrator) -> list[dict]:
     return [user.describe() for user in accounts.all(actor)]
 
 
-@app.post("/api/users", status_code=201)
+@api.post("/users", status_code=201)
 def add_user(actor: Administrator, details: NewUser) -> dict:
     return accounts.add(actor, details.username, details.password, details.admin).describe()
 
 
-@app.patch("/api/users/{user_id}")
+@api.patch("/users/{user_id}")
 def change_user(
     actor: Administrator, response: Response, user_id: int, change: UserChange
 ) -> dict:
@@ -240,7 +246,7 @@ def change_user(
     return user.describe()
 
 
-@app.delete("/api/users/{user_id}", status_code=204)
+@api.delete("/users/{user_id}", status_code=204)
 def delete_user(actor: Administrator, user_id: int) -> None:
     accounts.remove(actor, user_id)
 
@@ -309,13 +315,13 @@ def _present(images: list[StoredImage]) -> list[dict]:
     return described
 
 
-@app.get("/api/limits")
+@api.get("/limits")
 def limits() -> dict[str, int | None]:
     """The most bytes of files that one request may carry."""
     return {"request_files": MAX_REQUEST_FILES}
 
 
-@app.post("/api/samples/{sample_id}", status_code=201)
+@api.post("/samples/{sample_id}", status_code=201)
 def open_sample(sample_id: str) -> dict:
     image = _read_upload(f"{sample_id}.png", _read_sample(sample_id))
     return _present(store.add_all([image]))[0]
@@ -327,23 +333,23 @@ def _read_sample(sample_id: str) -> bytes:
     return (SAMPLES_DIR / f"{sample_id}.png").read_bytes()
 
 
-@app.post("/api/images", status_code=201)
+@api.post("/images", status_code=201)
 def upload_image(file: UploadFile) -> dict:
     return _present(store.add_all([_read_file(file)]))[0]
 
 
-@app.post("/api/restore", status_code=204, dependencies=[Depends(restore)])
+@api.post("/restore", status_code=204, dependencies=[Depends(restore)])
 def restore_images() -> None:
     """Only restore, for when the files are too large for a single request."""
 
 
-@app.delete("/api/images/{image_id}", status_code=204)
+@api.delete("/images/{image_id}", status_code=204)
 def delete_image(image_id: str) -> None:
     store.remove(image_id)
 
 
-@app.get("/api/images/{image_id}/view")
-@app.post("/api/images/{image_id}/view", dependencies=[Depends(restore)])
+@api.get("/images/{image_id}/view")
+@api.post("/images/{image_id}/view", dependencies=[Depends(restore)])
 def view_image(
     image_id: str, size: Annotated[int | None, Query(ge=32, le=4096)] = None
 ) -> Response:
@@ -359,14 +365,14 @@ def view_image(
     return _send(data, media_type, CACHE)
 
 
-@app.get("/api/images/{image_id}/histogram")
-@app.post("/api/images/{image_id}/histogram", dependencies=[Depends(restore)])
+@api.get("/images/{image_id}/histogram")
+@api.post("/images/{image_id}/histogram", dependencies=[Depends(restore)])
 def image_histogram(image_id: str) -> dict[str, list[int]]:
     return imaging.histogram(_find(image_id).pixels)
 
 
-@app.get("/api/images/{image_id}/download")
-@app.post("/api/images/{image_id}/download", dependencies=[Depends(restore)])
+@api.get("/images/{image_id}/download")
+@api.post("/images/{image_id}/download", dependencies=[Depends(restore)])
 def download_image(
     image_id: str,
     format: str = "png",
@@ -429,7 +435,7 @@ def _run(request: ProcessRequest) -> Run:
     )
 
 
-@app.post("/api/process", dependencies=[Depends(restore)])
+@api.post("/process", dependencies=[Depends(restore)])
 def process(request: Annotated[Json[ProcessRequest], Form()]) -> dict:
     run = _run(request)
     images = _present(store.add_all(run.images))
@@ -448,7 +454,7 @@ def process(request: Annotated[Json[ProcessRequest], Form()]) -> dict:
 _explained: tuple[str, Run] | None = None
 
 
-@app.post("/api/explain", dependencies=[Depends(restore)])
+@api.post("/explain", dependencies=[Depends(restore)])
 def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
     """Work out a few pixels of a result step by step, without keeping the result."""
     global _explained

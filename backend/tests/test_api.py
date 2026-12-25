@@ -337,7 +337,7 @@ def test_delete(client, gray):
 
 def test_other_images_cannot_be_listed(client, gray):
     upload_id(client, gray)
-    assert client.get("/api/images").status_code == 404
+    assert client.get("/api/images").status_code == 405
 
 
 def test_unused_images_are_dropped_first(client, monkeypatch, gray):

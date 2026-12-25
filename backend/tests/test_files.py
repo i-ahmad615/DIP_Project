@@ -68,3 +68,9 @@ def test_only_files_with_changing_names_are_kept_without_asking(publish, browser
     publish("x", "assets/index-1.js")
     assert browser.get("/").headers["cache-control"] == "no-cache"
     assert "immutable" in browser.get("/assets/index-1.js").headers["cache-control"]
+
+
+def test_nothing_stands_in_front_of_the_interface():
+    """Otherwise Vercel leaves the files to this server, and pages wait until it has started."""
+    assert main.app.user_middleware == []
+    assert main.api.user_middleware != []
