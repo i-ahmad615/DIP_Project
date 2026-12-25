@@ -56,6 +56,7 @@
   margin: 0 0 14px;
   font-size: 18px;
   line-height: 28px;
+  text-align: justify;
 }
 
 .page section p:last-child {
@@ -147,6 +148,11 @@
     grid-template-columns: minmax(0, 1fr);
     padding: 20px 0;
     row-gap: 8px;
+  }
+
+  /* Short justified lines would have wide gaps without divided words. */
+  .page section p {
+    hyphens: auto;
   }
 
   .techniques {

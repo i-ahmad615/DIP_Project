@@ -70,23 +70,6 @@ export function AboutView() {
       </section>
 
       <section>
-        <h2>Acknowledgment</h2>
-        <div>
-          <p>
-            We want to thank our highly respectable instructors, Mr. Rizwan Rasheed for the lab and
-            Aisha Riaz for the theory, for the constant assistance, technical advice, and motivation
-            they gave us throughout the semester. Their systematic approach to teaching digital
-            image processing, along with their insightful guidance from the proposal stage to the
-            final system, has helped us build a technically sound project.
-          </p>
-          <p>
-            We also want to thank {PROJECT.university} for offering us a learning environment that
-            enabled us to complete our project successfully.
-          </p>
-        </div>
-      </section>
-
-      <section>
         <h2>Techniques</h2>
         <dl className={classes.techniques}>
           {groups.map(([group, operations]) => (
