@@ -298,6 +298,9 @@ cd frontend && npm run build
   allows scripts from this site only, and no other site can show the pages in a frame. If you
   add something from another address, such as a font, it has to be allowed there.
 - The answers of the server have their own headers, set in `backend/app/main.py`.
+- Every image belongs to the person who uploaded or made it. For all others, administrators
+  included, it does not exist, even if they know its id. `ImageStore` in
+  `backend/app/store.py` checks this itself, so a new route cannot forget to.
 - All values go into SQL as parameters, never as part of the text.
 - `backend/app/common-passwords.txt` has the start of the hash of about 8,400 common
   passwords. Most come from the

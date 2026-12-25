@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import re
+import sys
 
 import cv2
 import numpy as np
@@ -310,6 +311,47 @@ def test_jpg_refuses_images_it_cannot_hold(client):
     response = client.get(f"/api/images/{image_id}/download?format=jpg")
     assert response.status_code == 422
     assert "too large to save as JPG" in response.json()["detail"]
+
+
+# --- Extreme numbers ---------------------------------------------------------
+
+EXTREMES = [10**400, -(10**400), 10**4000, 1e308, float("inf"), float("-inf"), float("nan")]
+
+
+def as_text(value) -> str:
+    """JSON, also for numbers that Python does not like to write."""
+    digits = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(0)
+    try:
+        return json.dumps(value)
+    finally:
+        sys.set_int_max_str_digits(digits)
+
+
+@pytest.mark.parametrize("number", EXTREMES, ids=range(len(EXTREMES)))
+def test_every_setting_refuses_extreme_numbers(client, gray, number):
+    image_id = upload_id(client, gray)
+    for operation in OPERATIONS.values():
+        for param in operation.params:
+            body = {"operation": operation.id, "image_id": image_id, "second_image_id": image_id}
+            form = {"request": as_text(body | {"params": {param.name: number}})}
+            for path in "/api/process", "/api/explain":
+                response = client.post(path, data=form)
+                assert response.status_code == 422, (operation.id, param.name)
+                assert response.json()["detail"].startswith(param.label)
+
+
+@pytest.mark.parametrize("number", EXTREMES, ids=range(len(EXTREMES)))
+def test_extreme_places_and_bodies(client, gray, number):
+    """A mistake in a request is described without repeating it."""
+    request = {"operation": "mean_filter", "image_id": upload_id(client, gray), "x": number}
+    response = client.post("/api/explain", data={"request": as_text(request)})
+    assert response.status_code in (200, 422)
+    headers = {"Content-Type": "application/json"}
+    body = as_text({"username": number, "password": "secret"})
+    response = client.post("/api/session", content=body, headers=headers)
+    assert response.status_code == 422
+    assert "secret" not in response.text
 
 
 # --- Interface ---------------------------------------------------------------

@@ -7,7 +7,6 @@ here is enough to make it appear in the interface.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -68,7 +67,8 @@ class Slider:
     def read(self, value: Any) -> float | int:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise OperationError(f"{self.label} must be a number.")
-        if not math.isfinite(value) or not self.minimum <= value <= self.maximum:
+        # Also false for infinity and for what is not a number.
+        if not self.minimum <= value <= self.maximum:
             raise OperationError(
                 f"{self.label} must be between {self.minimum:g} and {self.maximum:g}."
             )

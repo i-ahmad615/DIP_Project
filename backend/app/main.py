@@ -18,10 +18,12 @@ from urllib.parse import quote
 
 import cv2
 from fastapi import (
-    BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile,
+    BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Path as InPath, Query, Request,
+    Response, UploadFile,
 )  # fmt: skip
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
@@ -47,7 +49,8 @@ SAMPLES_DIR = APP_DIR / "samples"
 STATIC_DIR = APP_DIR / "static"
 
 # Images never change once stored, so the browser may keep them.
-CACHE = {"Cache-Control": "private, max-age=86400, immutable"}
+# The browser keeps images only for the same login, because others may use the same computer.
+CACHE = {"Cache-Control": "private, max-age=86400, immutable", "Vary": "Cookie"}
 
 # Windows can report the wrong type for these files, and the page then stays blank.
 for suffix, media_type in {
@@ -186,6 +189,13 @@ def no_accounts(request: Request, error: AccountError | Unavailable) -> JSONResp
     log.error("%s", error)
     message = "The accounts cannot be reached right now. Try again in a moment."
     return JSONResponse({"detail": message}, 503)
+
+
+@api.exception_handler(RequestValidationError)
+def not_understood(_: Request, error: RequestValidationError) -> JSONResponse:
+    """What is wrong, without repeating it. Infinity, for example, cannot be written as JSON."""
+    problems = [{key: item[key] for key in ("type", "loc", "msg")} for item in error.errors()]
+    return JSONResponse({"detail": problems}, 422)
 
 
 @api.exception_handler(TooMuch)
@@ -491,6 +501,8 @@ def administrator(request: Request) -> User:
 
 
 Administrator = Annotated[User, Depends(administrator)]
+# The database has no room for larger numbers.
+UserId = Annotated[int, InPath(ge=1, lt=2**63)]
 
 
 @api.get("/users")
@@ -511,7 +523,7 @@ def change_user(
     request: Request,
     actor: Administrator,
     response: Response,
-    user_id: int,
+    user_id: UserId,
     change: UserChange,
 ) -> dict:
     user = accounts.update(actor, user_id, change.password, change.admin)
@@ -527,7 +539,7 @@ def change_user(
 
 
 @api.delete("/users/{user_id}", status_code=204)
-def delete_user(request: Request, actor: Administrator, user_id: int) -> None:
+def delete_user(request: Request, actor: Administrator, user_id: UserId) -> None:
     user = accounts.remove(actor, user_id)
     if user:
         _note(request, "user_deleted", actor.username, user.username)
@@ -811,17 +823,17 @@ def process(web: Request, request: Annotated[Json[ProcessRequest], Form()]) -> d
     }
 
 
-# The last result that was explained, so that moving to another pixel is quick.
-_explained: tuple[str, Run] | None = None
+# The last result that was explained, for whom, and which one it was. It makes moving to
+# another pixel quick.
+_explained: tuple[tuple[str, str], Run] | None = None
 
 
 @api.post("/explain", dependencies=[Depends(restore)])
 def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
     """Work out a few pixels of a result step by step, without keeping the result."""
     global _explained
-    key = request.model_dump_json(
-        include={"operation", "image_id", "second_image_id", "params"}
-    )
+    work = {"operation", "image_id", "second_image_id", "params"}
+    key = person.get(), request.model_dump_json(include=work)
     # Known results only need the space for their images.
     known = _explained is not None and _explained[0] == key
     size = 2 * _find(request.image_id).pixels.nbytes if known else None
