@@ -1,11 +1,9 @@
 """Limits for guessing and computing, also when several copies of the server run."""
 
-import io
 import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import unquote
 
 import numpy as np
 import pytest
@@ -23,59 +21,30 @@ from .test_accounts import accounts, clock, fresh, server, sign_in  # noqa: F401
 class FakeCache:
     """Answers like the Runtime Cache of Vercel, as far as this application uses it."""
 
-    HEADERS = {
-        "x-vercel-sc-host": "cache.vercel-infra.com",
-        "x-vercel-sc-basepath": "/base",
-        "x-vercel-sc-headers": json.dumps({"authorization": "Bearer short"}),
-    }
-
     def __init__(self):
         self.values = {}
         self.broken = False
         self.calls = 0
 
-    def connect(self, host):
-        assert host == "cache.vercel-infra.com"
-        return FakeConnection(self, host)
+    def _count(self):
+        self.calls += 1
+        if self.broken:
+            raise RuntimeError("Runtime Cache unavailable")
 
+    def get(self, key):
+        self._count()
+        return json.loads(self.values[key][0]) if key in self.values else None
 
-class FakeConnection:
-    def __init__(self, cache, host):
-        self.cache, self.host = cache, host
-
-    def request(self, method, address, body, headers):
-        self.cache.calls += 1
-        if self.cache.broken:
-            raise ConnectionResetError
-        assert headers["authorization"] == "Bearer short"
-        start = "/base/v1/suspense-cache/"
-        assert address.startswith(start)
-        key = unquote(address.removeprefix(start))
-        self.status, self.content = 200, b""
-        if method == "POST":
-            self.cache.values[key] = body, int(headers["x-vercel-revalidate"])
-        elif key in self.cache.values:
-            self.content = self.cache.values[key][0]
-        else:
-            self.status = 404
-
-    def getresponse(self):
-        answer = io.BytesIO(self.content)
-        answer.status, answer.headers = self.status, {"x-vercel-cache-state": "fresh"}
-        return answer
-
-    def close(self):
-        pass
+    def set(self, key, value, options):
+        self._count()
+        self.values[key] = json.dumps(value), options["ttl"]
 
 
 @pytest.fixture
 def cache(monkeypatch) -> FakeCache:
     fake = FakeCache()
-    monkeypatch.setattr(shared, "_connect", fake.connect)
-    monkeypatch.setattr(shared, "_connections", threading.local())
-    monkeypatch.setattr(shared, "_access", None)
-    monkeypatch.setattr(shared, "_failed", float("-inf"))
-    shared.use(fake.HEADERS)
+    monkeypatch.setattr(shared, "_cache", fake)
+    monkeypatch.setattr(shared, "_paused_at", float("-inf"))
     return fake
 
 
@@ -88,7 +57,7 @@ def as_copy(monkeypatch, name):
 
 def test_shared_values(cache):
     assert shared.get("a/b c") is None
-    assert shared.put("a/b c", {"x": [1, "é"]}, 90.4)
+    shared.put("a/b c", {"x": [1, "é"]}, 90.4)
     assert shared.get("a/b c") == {"x": [1, "é"]}
     assert cache.values["a/b c"][1] == 90
 
@@ -98,28 +67,43 @@ def test_nothing_fails_without_the_cache(cache):
     limit = Limit("test", 2, 60)
     assert [limit.take("me") for _ in range(3)] == [True, True, False]
     # Asked again only after a while, because waiting for it would slow down everything.
-    assert cache.calls == 2 and not shared.is_there()
+    assert cache.calls == 1 and not shared.is_there()
 
 
-@pytest.mark.parametrize(
-    "headers",
-    [
-        {},
-        {"x-vercel-sc-host": "cache.vercel.com"},
-        {**FakeCache.HEADERS, "x-vercel-sc-headers": "[1]"},
-        # A made-up header must not send the server to another computer.
-        {**FakeCache.HEADERS, "x-vercel-sc-host": "example.com"},
-        {**FakeCache.HEADERS, "x-vercel-sc-host": "vercel.com.example.com"},
-        {**FakeCache.HEADERS, "x-vercel-sc-host": "example.com/.vercel.com"},
-        {**FakeCache.HEADERS, "x-vercel-sc-host": "example.com:80@a.vercel.com"},
-        {**FakeCache.HEADERS, "x-vercel-sc-host": "169.254.169.254"},
-    ],
-)
-def test_without_an_address_there_is_no_cache(monkeypatch, headers):
-    monkeypatch.setattr(shared, "_access", None)
-    shared.use(headers)
+def test_a_slow_cache_is_not_asked_again_and_again(cache, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(shared.time, "monotonic", lambda: now[0])
+    cache.get = lambda key: now.__setitem__(0, now[0] + 5)
+    shared.get("a")
     assert not shared.is_there()
-    assert shared.get("a") is None and not shared.put("a", 1, 60)
+    now[0] += shared.PAUSE + 1
+    assert shared.is_there()
+
+
+def test_the_package_of_vercel_fits(monkeypatch, caplog):
+    """Without a request on Vercel it is not available, and must not pretend to be."""
+    monkeypatch.setattr(shared, "_cache", None)
+    monkeypatch.setattr(shared, "_paused_at", float("-inf"))
+    monkeypatch.setattr(shared, "_checked", False)
+    monkeypatch.setenv("VERCEL_TELEMETRY_DISABLED", "")
+    shared.start()
+    assert shared.is_there()
+    shared.check()
+    assert not shared.is_there() and "RuntimeCacheError" in caplog.text
+
+    # The same way as Vercel does it at the beginning of every request.
+    from vercel.cache import context
+
+    monkeypatch.setattr(shared, "_paused_at", float("-inf"))
+    fake = FakeCache()
+    before = context.get_context().cache
+    context.set_context(cache=fake)
+    try:
+        shared.put("a", [1], 60)
+        assert shared.get("a") == [1] and len(fake.values) == 1
+    finally:
+        context.set_context(cache=before)
+        monkeypatch.setattr("vercel.cache.runtime_cache._cached_cache_instance", None)
 
 
 def test_the_log_says_when_values_cannot_be_shared(cache, monkeypatch, caplog):
@@ -129,14 +113,12 @@ def test_the_log_says_when_values_cannot_be_shared(cache, monkeypatch, caplog):
     shared.check()
     assert cache.calls == 2
     monkeypatch.setattr(shared, "_checked", False)
-    monkeypatch.setattr(shared, "_access", None)
+    monkeypatch.setattr(shared, "_cache", None)
     shared.check()
     assert "cannot be shared" in caplog.text
 
 
-def test_on_your_own_computer_the_headers_mean_nothing(client, monkeypatch):
-    monkeypatch.setattr(shared, "_access", None)
-    client.get("/api/limits", headers=FakeCache.HEADERS)
+def test_your_own_computer_does_not_need_the_cache():
     assert not shared.is_there()
 
 
@@ -256,7 +238,7 @@ def test_everybody_has_a_share_of_the_computing_time(server, monkeypatch):  # no
     now = [0.0]
 
     def thread_time():
-        now[0] += 25
+        now[0] += 60
         return now[0]
 
     monkeypatch.setattr(work.time, "thread_time", thread_time)

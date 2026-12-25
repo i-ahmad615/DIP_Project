@@ -246,7 +246,7 @@ class SharedActivity(Activity):
     LOOK_AFTER = 10 * 60
     SAVE_AFTER = 30 * 60
     # When two copies write to one place at the same time, one of them loses. So every
-    # entry is written again for a while. Entries that are there already are ignored.
+    # entry is written again for a while, until it is found there.
     REPEAT = 60
 
     # The free plan allows 2,000 saves a month. See SAVES_AT_ONCE in accounts.py.
@@ -279,9 +279,9 @@ class SharedActivity(Activity):
     def _read_place(self, place: int) -> dict[str, Event]:
         return {fields[0]: Event(*fields) for fields in shared.get(self._address(place)) or []}
 
-    def _write_place(self, place: int, events: dict[str, Event]) -> bool:
+    def _write_place(self, place: int, events: dict[str, Event]) -> None:
         newest = [astuple(events[key]) for key in sorted(events)[-self.MOST_IN_PLACE :]]
-        return shared.put(self._address(place), newest, self.KEEP_SHARED)
+        shared.put(self._address(place), newest, self.KEEP_SHARED)
 
     def _share(self) -> None:
         with self._lock:
@@ -290,11 +290,12 @@ class SharedActivity(Activity):
         self._shared_at = now = time.monotonic()
         if not own or not shared.is_there():
             return
-        if not self._write_place(self._place, self._read_place(self._place) | own):
-            return
+        found = self._read_place(self._place)
+        self._write_place(self._place, found | own)
         with self._lock:
             for key in own:
-                if now - self._first_shared.setdefault(key, now) > self.REPEAT:
+                first = self._first_shared.setdefault(key, now)
+                if key in found and now - first > self.REPEAT:
                     self._first_shared.pop(key)
                     self._own.pop(key, None)
 

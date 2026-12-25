@@ -8,116 +8,71 @@ none. So nothing may fail without it, and everything lasting belongs into a data
 
 from __future__ import annotations
 
-import http.client
-import json
 import logging
-import re
+import os
 import secrets
-import ssl
-import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable
 from typing import Any
-from urllib.parse import quote
 
 # Tells this copy of the server apart from the others.
 COPY = secrets.token_hex(4)
 
-# Only computers of Vercel. Otherwise somebody could send the header of a request that makes
-# this server work with values from elsewhere.
-HOSTS = (".vercel.com", ".vercel-infra.com")
-
-PAUSE_AFTER_FAILURE = 30  # seconds
-TIMEOUT = 2
+SLOW = 2  # seconds
+PAUSE = 30  # seconds
 
 log = logging.getLogger(__name__)
 
-# The computer, the path, and the headers. Vercel sends them along with every request.
-_access: tuple[str, str, dict[str, str]] | None = None
-_connections = threading.local()
-_failed = float("-inf")
-_certificates: ssl.SSLContext | None = None
+_cache: Any = None
+_paused_at = float("-inf")
 _checked = False
 
 
-def use(headers: Mapping[str, str]) -> None:
-    """Remember where the cache is. Only called online, where Vercel sets these headers."""
-    global _access
-    host = headers.get("x-vercel-sc-host", "")
+def start() -> None:
+    """Connect to the cache. Only called online."""
+    global _cache
+    # The package would collect how it is used and keep all of that in memory.
+    os.environ["VERCEL_TELEMETRY_DISABLED"] = "1"
     try:
-        extra = json.loads(headers.get("x-vercel-sc-headers", ""))
-    except ValueError:
-        return
-    if not isinstance(extra, dict):
-        return
-    if not re.fullmatch(r"[a-z0-9.-]+", host) or not host.endswith(HOSTS):
-        log.warning("This is not a cache of Vercel: %s", ascii(host[:100]))
-        return
-    path = f"{headers.get('x-vercel-sc-basepath', '')}/v1/suspense-cache/"
-    client = {
-        "x-vercel-internal-sc-client-origin": "RUNTIME_CACHE",
-        "x-vercel-internal-sc-client-name": "RUNTIME_CACHE",
-    }
-    _access = host, path, {str(name): str(value) for name, value in extra.items()} | client
+        from vercel.cache import RuntimeCache
+    except ImportError as error:
+        log.warning("Values cannot be shared: %s", error)
+    else:
+        # Strict, because otherwise it would silently use the memory of this copy only.
+        _cache = RuntimeCache(strict=True)
 
 
 def is_there() -> bool:
-    return _access is not None and time.monotonic() - _failed > PAUSE_AFTER_FAILURE
+    return _cache is not None and time.monotonic() - _paused_at > PAUSE
 
 
-def _connect(host: str) -> http.client.HTTPSConnection:
-    global _certificates
-    _certificates = _certificates or ssl.create_default_context()
-    return http.client.HTTPSConnection(host, timeout=TIMEOUT, context=_certificates)
-
-
-def _ask(method: str, key: str, body: bytes | None = None, extra: dict | None = None):
-    """Status, headers, and content of the answer, or None when there is no cache."""
-    global _failed
+def _ask(question: Callable[[Any], Any]) -> Any:
+    """What the cache answers, or None when it cannot be reached."""
+    global _paused_at
     if not is_there():
         return None
-    host, path, headers = _access
-    for again in True, False:
-        connection = getattr(_connections, "open", None)
-        if connection is None or connection.host != host.partition(":")[0]:
-            connection = _connections.open = _connect(host)
-        try:
-            address = path + quote(key, safe="")
-            connection.request(method, address, body, headers | (extra or {}))
-            answer = connection.getresponse()
-            return answer.status, answer.headers, answer.read()
-        except (OSError, http.client.HTTPException) as error:
-            # A connection that was not used for a while can be closed.
-            connection.close()
-            _connections.open = None
-            if not again:
-                _failed = time.monotonic()
-                log.warning("The shared values cannot be reached: %s", type(error).__name__)
+    started = time.monotonic()
+    problem = None
+    try:
+        return question(_cache)
+    except Exception as error:  # Nothing may fail without the cache, whatever happens to it.
+        problem = type(error).__name__
+    finally:
+        if problem or time.monotonic() - started > SLOW:
+            # Waiting for it again and again would slow down everything.
+            _paused_at = time.monotonic()
+            log.warning("The shared values cannot be reached: %s", problem or "too slow")
     return None
 
 
 def get(key: str) -> Any:
     """The value, or None when there is none."""
-    answer = _ask("GET", key)
-    if answer and answer[0] not in (200, 404):
-        log.warning("A shared value could not be read: %s", answer[0])
-    if answer is None or answer[0] != 200:
-        return None
-    if answer[1].get("x-vercel-cache-state", "fresh").lower() != "fresh":
-        return None
-    try:
-        return json.loads(answer[2])
-    except ValueError:
-        return None
+    return _ask(lambda cache: cache.get(key))
 
 
-def put(key: str, value: Any, seconds: float) -> bool:
-    """Keep a value for so many seconds. Returns whether that worked."""
-    body = json.dumps(value).encode()
-    answer = _ask("POST", key, body, {"x-vercel-revalidate": str(max(1, round(seconds)))})
-    if answer and answer[0] != 200:
-        log.warning("A shared value was not accepted: %s", answer[0])
-    return answer is not None and answer[0] == 200
+def put(key: str, value: Any, seconds: float) -> None:
+    """Keep a value for so many seconds. It can get lost, so read it again to be sure."""
+    _ask(lambda cache: cache.set(key, value, {"ttl": max(1, round(seconds))}))
 
 
 def check() -> None:
@@ -127,5 +82,6 @@ def check() -> None:
         return
     _checked = True
     key = f"check-{COPY}"
-    if not put(key, COPY, 60) or get(key) != COPY:
+    put(key, COPY, 60)
+    if get(key) != COPY:
         log.warning("Values cannot be shared. Every copy of the server counts on its own.")

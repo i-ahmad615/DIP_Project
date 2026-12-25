@@ -352,6 +352,26 @@ def test_unused_images_are_dropped_first(client, monkeypatch, gray):
     assert available(client, first, second, third) == [first, third]
 
 
+def test_images_that_a_request_waits_for_are_dropped_last(client, monkeypatch, gray):
+    first, second, third = (upload_id(client, gray) for _ in range(3))
+    store = main.store
+    monkeypatch.setattr(store, "_limit", round(3.5 * store.get(third).memory))
+    with store.hold([first]), store.hold([first, second], restored=True), store.hold([third]):
+        fourth, fifth = upload_id(client, gray), upload_id(client, gray)
+        assert available(client, first, second, third, fourth, fifth) == [first, second, fifth]
+        with store.hold([fifth]):
+            sixth = upload_id(client, gray)
+            assert available(client, first, second, fifth, sixth) == [first, second, sixth]
+            # New results do not push out restored images, but there is a limit.
+            monkeypatch.setattr(store, "_limit", 1)
+            seventh = upload_id(client, gray)
+            assert available(client, first, second, fifth, sixth, seventh) == [seventh]
+    monkeypatch.setattr(store, "_limit", round(3.5 * store.get(seventh).memory))
+    assert not store._waiting and not store._restored
+    more = [upload_id(client, gray) for _ in range(3)]
+    assert available(client, seventh, *more) == more
+
+
 def test_previews_count_as_memory(client, monkeypatch):
     noise = np.random.default_rng(1).integers(0, 255, (500, 700), np.uint8)
     first, second = upload_id(client, noise), upload_id(client, noise)

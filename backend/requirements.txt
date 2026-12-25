@@ -4,3 +4,5 @@ python-multipart>=0.0.9
 opencv-python-headless>=4.12
 numpy>=2.0
 pillow>=10.4
+# Only used online, to share small values between copies of the server.
+vercel-cache>=0.9.1

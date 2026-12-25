@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import threading
 import uuid
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -59,7 +61,29 @@ class ImageStore:
     def __init__(self, limit_bytes: int) -> None:
         self._limit = limit_bytes
         self._images: OrderedDict[str, StoredImage] = OrderedDict()
+        self._waiting: Counter[str] = Counter()
+        self._restored: Counter[str] = Counter()
         self._lock = threading.Lock()
+
+    @contextmanager
+    def hold(self, image_ids: Iterable[str], restored: bool = False) -> Iterator[None]:
+        """Drop these images last, while a request waits for its turn to use them.
+
+        They can also be added later. Without its image, a request is sent again together
+        with the file. Then the image is ``restored``, and it is dropped even later, because
+        there is no second time.
+        """
+        ids, held = Counter(set(image_ids)), self._restored if restored else self._waiting
+        with self._lock:
+            held.update(ids)
+        try:
+            yield
+        finally:
+            with self._lock:
+                held.subtract(ids)
+                for image_id in ids:
+                    if not held[image_id]:
+                        del held[image_id]
 
     def add_all(
         self, items: list[NewImage], image_ids: list[str] | None = None
@@ -82,12 +106,18 @@ class ImageStore:
         return made
 
     def _make_room(self, keep: set[str]) -> None:
-        used = sum(image.memory for image in self._images.values())
-        for image_id in list(self._images):
-            if used <= self._limit:
-                break
-            if image_id not in keep:
-                used -= self._images.pop(image_id).memory
+        restored = [i for i in self._images if i in self._restored]
+        others = [i for i in self._images if i not in self._restored]
+        # Sorting keeps the order of images that are equal, so the oldest ones come first.
+        others.sort(key=lambda i: i in self._waiting)
+        # New results do not push out restored images. Those have the whole limit as well.
+        for group, counted in (others, self._images), (restored, restored):
+            used = sum(self._images[i].memory for i in counted)
+            for image_id in group:
+                if used <= self._limit:
+                    break
+                if image_id not in keep:
+                    used -= self._images.pop(image_id).memory
 
     def get(self, image_id: str) -> StoredImage | None:
         with self._lock:

@@ -79,8 +79,8 @@ class FileInfo:
     dpi: tuple[int, int] | None
 
 
-def memory_to_read(data: bytes) -> int:
-    """The most bytes that decoding this file can take. A small file can hold a large image."""
+def count_pixels(data: bytes) -> int:
+    """How many pixels a file announces. A small file can hold a large image."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
@@ -88,8 +88,13 @@ def memory_to_read(data: bytes) -> int:
                 width, height = image.size
     except Exception:
         return 0  # Reading it will tell what is wrong.
+    return min(width * height, MAX_PIXELS)
+
+
+def memory_to_read(data: bytes) -> int:
+    """The most bytes that decoding this file can take."""
     # Up to four channels of two bytes each, and then three channels of one byte.
-    return min(width * height, MAX_PIXELS) * (4 * 2 + 3)
+    return count_pixels(data) * (4 * 2 + 3)
 
 
 def read_image(data: bytes) -> tuple[np.ndarray, FileInfo]:

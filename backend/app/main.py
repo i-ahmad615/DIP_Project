@@ -9,8 +9,8 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -34,11 +34,11 @@ from .catalog import SAMPLES, START_DIR
 from .codes import WRONG, Codes
 from .database import Unavailable, request_token
 from .limits import Limit
-from .operations import OPERATIONS, OperationError, Result
+from .operations import OPERATIONS, Operation, OperationError, Result
 from .robots import PUZZLES, Robots
 from .sessions import Session
 from .store import ImageStore, NewImage, StoredImage
-from .work import MEGABYTE, TooMuch, Workshop, person
+from .work import MEGABYTE, Room, TooMuch, Workshop, person
 
 APP_DIR = Path(__file__).resolve().parent
 SAMPLES_DIR = APP_DIR / "samples"
@@ -90,10 +90,13 @@ app = FastAPI(title=TITLE, openapi_url=None, lifespan=lifespan)
 # The list of all requests at /api/docs helps when working on the project. Online it would
 # only help strangers.
 HIDDEN = {"openapi_url": None, "docs_url": None, "redoc_url": None} if ON_VERCEL else {}
+if ON_VERCEL:
+    shared.start()
 api = FastAPI(title=TITLE, **HIDDEN)
 app.mount("/api", api)
 store = ImageStore(MEMORY_LIMIT)
 workshop = Workshop(WORK_MEMORY)
+restoring = Room(MEMORY_LIMIT)
 accounts = from_environment()
 activity = activity_log.from_environment() if accounts else None
 attempts = Attempts()
@@ -127,7 +130,6 @@ async def protect(request: Request, call_next) -> Response:
     request_token.set(request.headers.get("x-vercel-oidc-token"))
     request.state.later = later = BackgroundTasks()
     if ON_VERCEL:
-        shared.use(request.headers)
         later.add_task(shared.check)
     response = await require_sign_in(request) or await call_next(request)
     for name, value in SAFE_HEADERS.items():
@@ -223,7 +225,7 @@ class History(BaseModel):
 def restore(
     history: Annotated[Json[History] | None, Form()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
-) -> None:
+) -> Iterator[None]:
     """Make images again that this server does not have.
 
     Online, several copies of the server can run, each with its own memory. When
@@ -231,20 +233,36 @@ def restore(
     The browser then repeats the request with the steps that led to the image,
     oldest first, and the files for the steps that were uploads.
     """
-    uploads = iter(files or [])
-    for step in history.steps if history else []:
+    steps = history.steps if history else []
+    if not steps:
+        yield
+        return
+    uploads = [_read_file(file) for file in files or []]
+    ids = {image_id for step in steps for image_id in step.image_ids}
+    # Requests take turns, so that they do not push out the images of each other.
+    pixels = max([MEGABYTE, *(imaging.count_pixels(data) for _, data in uploads)])
+    with restoring.take(3 * pixels * len(ids)), store.hold(ids, restored=True):
+        _restore(steps, iter(uploads))
+        yield
+
+
+def _restore(steps: list[Step], uploads: Iterator[tuple[str, bytes]]) -> None:
+    for step in steps:
         file = None if step.sample or step.process else next(uploads, None)
         if all(store.get(image_id) for image_id in step.image_ids):
             continue
         if step.process:
-            images = _run(step.process).images
-        elif step.sample:
-            images = [_read_upload(f"{step.sample}.png", _read_sample(step.sample))]
+            with _working_for(step.process):
+                store.add_all(_run(step.process).images, step.image_ids)
+            continue
+        if step.sample:
+            name, data = f"{step.sample}.png", _read_sample(step.sample)
         elif file:
-            images = [_read_file(file)]
+            name, data = file
         else:
             raise HTTPException(422, "A file is missing from the request.")
-        store.add_all(images, step.image_ids)
+        with workshop.working(imaging.memory_to_read(data)):
+            store.add_all([_decode(name, data)], step.image_ids)
 
 
 class SignIn(BaseModel):
@@ -539,6 +557,18 @@ def _find(image_id: str) -> StoredImage:
     return image
 
 
+@contextmanager
+def _working_on(image_id: str, space: int) -> Iterator[StoredImage]:
+    """Wait for ``space`` times the memory of an image, and then get it.
+
+    Nothing keeps the pixels of an image while it waits, except for the store. Otherwise
+    nobody would count their memory.
+    """
+    size = space * _find(image_id).pixels.nbytes
+    with store.hold([image_id]), workshop.working(size):
+        yield _find(image_id)
+
+
 def _slug(label: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
 
@@ -549,19 +579,23 @@ def _base_name(image: StoredImage) -> str:
     return name[-120:] or "image"
 
 
-def _read_upload(name: str, data: bytes) -> NewImage:
+def _decode(name: str, data: bytes) -> NewImage:
     try:
-        with workshop.working(imaging.memory_to_read(data)):
-            pixels, info = imaging.read_image(data)
+        pixels, info = imaging.read_image(data)
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
     return name, pixels, info
 
 
-def _read_file(file: UploadFile) -> NewImage:
+def _open(name: str, data: bytes) -> dict:
+    with workshop.working(imaging.memory_to_read(data)):
+        return _present(store.add_all([_decode(name, data)]))[0]
+
+
+def _read_file(file: UploadFile) -> tuple[str, bytes]:
     # Read one byte past the limit so an oversized file is noticed but not loaded.
     data = file.file.read(imaging.MAX_UPLOAD_BYTES + 1)
-    return _read_upload(Path(file.filename or "image").name, data)
+    return Path(file.filename or "image").name, data
 
 
 def _send(data: bytes, media_type: str, headers: dict[str, str]) -> StreamingResponse:
@@ -585,10 +619,9 @@ def _present(images: list[StoredImage]) -> list[dict]:
     described = []
     left = MAX_PREVIEW_BYTES
     for image in images:
-        with workshop.working(image.pixels.nbytes):
-            data, media_type = store.preview(image, PREVIEW_SIZE)
-            histogram = imaging.histogram(image.pixels)
-            description = image.describe()
+        data, media_type = store.preview(image, PREVIEW_SIZE)
+        histogram = imaging.histogram(image.pixels)
+        description = image.describe()
         preview = None
         if len(data) <= left:
             left -= len(data)
@@ -605,8 +638,7 @@ def limits() -> dict[str, int | None]:
 
 @api.post("/samples/{sample_id}", status_code=201)
 def open_sample(request: Request, sample_id: str) -> dict:
-    image = _read_upload(f"{sample_id}.png", _read_sample(sample_id))
-    shown = _present(store.add_all([image]))[0]
+    shown = _open(f"{sample_id}.png", _read_sample(sample_id))
     _note_work(request, "sample", SAMPLES[sample_id])
     return shown
 
@@ -619,7 +651,7 @@ def _read_sample(sample_id: str) -> bytes:
 
 @api.post("/images", status_code=201)
 def upload_image(request: Request, file: UploadFile) -> dict:
-    image = _present(store.add_all([_read_file(file)]))[0]
+    image = _open(*_read_file(file))
     # Without the name of the file, because it can be private.
     size = f"{image['width']} × {image['height']} pixels"
     _note_work(request, "upload", image["format"], f"{size}, {_as_size(image['size_bytes'])}")
@@ -647,9 +679,8 @@ def view_image(image_id: str, size: int | None = None) -> Response:
     # Every size is kept, so there are only a few.
     if size is not None and size not in PREVIEW_SIZES:
         raise HTTPException(422, f"Choose one of these sizes: {PREVIEW_SIZES}.")
-    image = _find(image_id)
     try:
-        with workshop.working(2 * image.pixels.nbytes):
+        with _working_on(image_id, 3) as image:
             if size is None:
                 data, media_type = imaging.encode(image.pixels, "png"), "image/png"
             else:
@@ -662,8 +693,7 @@ def view_image(image_id: str, size: int | None = None) -> Response:
 @api.get("/images/{image_id}/histogram")
 @api.post("/images/{image_id}/histogram", dependencies=[Depends(restore)])
 def image_histogram(image_id: str) -> dict[str, list[int]]:
-    image = _find(image_id)
-    with workshop.working(image.pixels.nbytes):
+    with _working_on(image_id, 2) as image:
         return imaging.histogram(image.pixels)
 
 
@@ -675,16 +705,15 @@ def download_image(
     format: str = "png",
     quality: Annotated[int, Query(ge=1, le=100)] = 95,
 ) -> Response:
-    image = _find(image_id)
     try:
-        with workshop.working(2 * image.pixels.nbytes):
+        with _working_on(image_id, 3) as image:
             data = imaging.encode(image.pixels, format, quality)
+            name, (height, width) = _base_name(image), image.pixels.shape[:2]
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
     extension, media_type = imaging.SAVE_FORMATS[format]
-    filename = quote(f"{_base_name(image)}{extension}", safe="")
+    filename = quote(f"{name}{extension}", safe="")
     disposition = f"attachment; filename*=UTF-8''{filename}"
-    height, width = image.pixels.shape[:2]
     detail = f"{width} × {height} pixels, {_as_size(len(data))}"
     _note_work(request, "download", format.upper(), detail)
     return _send(data, media_type, {"Content-Disposition": disposition})
@@ -700,10 +729,36 @@ class Run:
     elapsed_ms: float
 
 
-def _run(request: ProcessRequest) -> Run:
+def _technique(request: ProcessRequest) -> Operation:
     operation = OPERATIONS.get(request.operation)
     if operation is None:
         raise HTTPException(404, "There is no such technique.")
+    return operation
+
+
+def _memory_for(request: ProcessRequest) -> int:
+    """The most bytes that this work can take, with its images and results."""
+    image = _find(request.image_id).pixels
+    second = store.get(request.second_image_id) if request.second_image_id else None
+    height, width = image.shape[:2]
+    enlarged = _technique(request).can_enlarge
+    pixels = imaging.MAX_PIXELS if enlarged else width * height
+    # At most three results with three channels, and some space to work.
+    results = pixels * 9 + 50 * MEGABYTE
+    return image.nbytes + (second.pixels.nbytes if second else 0) + results
+
+
+@contextmanager
+def _working_for(request: ProcessRequest, size: int | None = None) -> Iterator[None]:
+    """Around ``_run`` and everything that needs its results."""
+    size = size or _memory_for(request)
+    ids = {request.image_id, request.second_image_id} - {None}
+    with store.hold(ids), workshop.working(size):
+        yield
+
+
+def _run(request: ProcessRequest) -> Run:
+    operation = _technique(request)
     image = _find(request.image_id)
 
     try:
@@ -713,13 +768,9 @@ def _run(request: ProcessRequest) -> Run:
             if request.second_image_id is None:
                 raise OperationError(f"{operation.name} needs a second image.")
             arguments["second"] = _find(request.second_image_id).pixels
-        height, width = image.pixels.shape[:2]
-        pixels = imaging.MAX_PIXELS if operation.can_enlarge else width * height
-        # At most three results with three channels, and some space to work.
-        with workshop.working(pixels * 9 + 50 * MEGABYTE):
-            started = time.perf_counter()
-            result = operation.run(image.pixels, **arguments)
-            elapsed = (time.perf_counter() - started) * 1000
+        started = time.perf_counter()
+        result = operation.run(image.pixels, **arguments)
+        elapsed = (time.perf_counter() - started) * 1000
     except OperationError as error:
         raise HTTPException(422, str(error)) from error
     except (cv2.error, MemoryError) as error:
@@ -742,8 +793,9 @@ def _run(request: ProcessRequest) -> Run:
 
 @api.post("/process", dependencies=[Depends(restore)])
 def process(web: Request, request: Annotated[Json[ProcessRequest], Form()]) -> dict:
-    run = _run(request)
-    images = _present(store.add_all(run.images))
+    with _working_for(request):
+        run = _run(request)
+        images = _present(store.add_all(run.images))
     operation = OPERATIONS[request.operation]
     _note_work(web, "technique", operation.name, operation.summarize(run.params))
     return {
@@ -768,15 +820,18 @@ def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
     key = request.model_dump_json(
         include={"operation", "image_id", "second_image_id", "params"}
     )
-    last = _explained
-    run = last[1] if last and last[0] == key else _run(request)
-    size = sum(pixels.nbytes for _, pixels in run.result.images)
-    _explained = (key, run) if size <= MAX_EXPLAINED_BYTES else None
-
-    image = _find(request.image_id)
-    second = store.get(request.second_image_id) if request.second_image_id else None
+    # Known results only need the space for their images.
+    known = _explained is not None and _explained[0] == key
+    size = 2 * _find(request.image_id).pixels.nbytes if known else None
     picture = None
-    with workshop.working(image.pixels.nbytes):
+    with _working_for(request, size):
+        last = _explained
+        run = last[1] if last and last[0] == key else _run(request)
+        size = sum(pixels.nbytes for _, pixels in run.result.images)
+        _explained = (key, run) if size <= MAX_EXPLAINED_BYTES else None
+
+        image = _find(request.image_id)
+        second = store.get(request.second_image_id) if request.second_image_id else None
         figure = explain.explain(
             request.operation,
             run.params,
