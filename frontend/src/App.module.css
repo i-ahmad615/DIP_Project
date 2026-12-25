@@ -72,21 +72,28 @@
   padding: 24px;
 }
 
-.offline {
+/* A short text in the middle, in place of a page. */
+.notice {
   max-width: 520px;
   box-sizing: border-box;
+  margin: auto;
   padding: 32px 36px;
   text-align: center;
 }
 
-.message h1 {
+.notice h1 {
   margin: 0;
   font-size: 21px;
   font-weight: 600;
 }
 
-.message p {
+.notice svg + h1 {
+  margin-top: 16px;
+}
+
+.notice p {
   margin: 8px 0 20px;
+  font-size: 16px;
 }
 
 .dropPage {

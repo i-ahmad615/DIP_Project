@@ -93,6 +93,10 @@ time.
   sign-ups, changes to accounts, and which techniques were applied to images, with the time,
   the network address, and the browser. Names of files and typed passwords are not written
   down. Entries are kept for up to 90 days.
+- With the switch **Under maintenance** on the page **Users**, administrators can close the
+  site for a while. Everybody else then sees the page "Under maintenance", which opens the
+  site again by itself afterwards. Nobody loses images, and administrators can still log in.
+  A line at the top of every page reminds them that the site is closed.
 - After 60 minutes without any use, people are logged out. Two minutes before, the page asks
   whether they are still there. To choose another time, set the variable `SESSION_MINUTES`
   (5 to 1440). Everybody has to log in again after 8 hours.
@@ -151,6 +155,9 @@ own computer:
   It also allows 2,000 saves. Signing up, new passwords by email, and changes on **My
   profile** can use 1,400 of them at most: 500 at once, and 30 more every day. One person
   can change their account 10 times a day.
+- Files in the store do not expire. If the limits of a month are used up, the store can be
+  closed until 30 days have passed. The accounts and the activity log need far less than the
+  1 GB of storage that the free plan has.
 - The activity log is a file of its own in the same store. To need fewer saves (400 at
   most), the servers collect new entries in the Runtime Cache of Vercel and save them
   together about every half an hour. The page **Activity** shows both.
@@ -176,6 +183,21 @@ Singapore; to move it closer to your users, change `regions` in `backend/vercel.
 6. Select **Save** to download the full-size image as PNG, JPG, BMP, or TIFF.
 
 Zoom with the mouse wheel and drag to move. Double-click to fit the image again.
+
+Every page has its own address, so the Back button, bookmarks, and links to a page work:
+
+| Address | Page |
+|---|---|
+| `/` | Workspace |
+| `/how-it-works` | How it works |
+| `/compare` | Compare |
+| `/about` | About |
+| `/profile` | My profile |
+| `/users`, `/activity` | For administrators |
+| `/login`, `/signup`, `/forgot-password` | For people who are not logged in |
+
+Somebody who opens such a link and is not logged in gets there after the login. All other
+addresses show the page "Page not found".
 
 ## How it works: for teaching
 
@@ -240,6 +262,7 @@ backend/
     store.py                images held in memory
     explain.py              works out single pixels step by step
     accounts.py             sign-in, users, and administrators
+    maintenance.py          closing the site for a while
     passwords.py            which passwords are accepted, and how they are stored
     sessions.py             how long people stay signed in
     codes.py, mail.py       codes that are sent by email
@@ -253,10 +276,11 @@ backend/
     start/                  ready-made files for the start page
     static/                 built interface (generated)
   tests/                    tests for the techniques and the routes
-  vercel.json               settings for the online version
+  vercel.json               addresses, headers, and settings for the online version
 frontend/
   src/
-    App.tsx                 page layout
+    App.tsx                 which page is shown before and after the login
+    address.ts              the address of every page
     project.ts              names of the group and instructors, contact of the admin
     store.ts                application state
     session.ts              who is signed in
@@ -298,6 +322,9 @@ In a second terminal, start the development server, which reloads on every chang
 ```bash
 cd frontend && npm install && npm run dev
 ```
+
+A new page needs its address in three places: `frontend/src/address.ts`, `PAGES` in
+`backend/app/main.py`, and `rewrites` in `backend/vercel.json`. A test compares them.
 
 When you are done, build the interface into `backend/app/static`:
 

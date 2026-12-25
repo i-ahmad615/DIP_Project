@@ -1,9 +1,16 @@
 /** An account. The server never sends passwords. */
 /** The person who is logged in, if any, and what the login page has to know. */
+interface Accounts {
+  accounts: true;
+  emails: boolean;
+  maintenance: boolean;
+  idle_minutes: number;
+}
+
 export type SessionInfo =
-  | { accounts: false; emails: false; user: null }
-  | { accounts: true; emails: boolean; idle_minutes: number; user: null; seconds_left: null }
-  | { accounts: true; emails: boolean; idle_minutes: number; user: User; seconds_left: number };
+  | { accounts: false; emails: false; maintenance: false; user: null }
+  | (Accounts & { user: null; seconds_left: null })
+  | (Accounts & { user: User; seconds_left: number });
 
 export type ActivityGroup = 'logins' | 'signups' | 'users' | 'images';
 

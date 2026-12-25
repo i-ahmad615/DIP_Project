@@ -1,4 +1,4 @@
-import { endSession } from '../session';
+import { endSession, useSession } from '../session';
 import { fitUpload } from './fitUpload';
 import {
   addHistory, forgetAll, historyOf, previewUrl, remember, shownOf, type Shown, type Step,
@@ -28,8 +28,11 @@ export class OfflineError extends Error {
   }
 }
 
-/** The server wants the person to sign in first. */
-class SignedOutError extends Error {}
+/**
+ * The person has to log in first, or the site is under maintenance. Another page then takes
+ * the place of this one and says so.
+ */
+export class LockedOutError extends Error {}
 
 /** The server no longer has an image that the request is about. */
 class LostImageError extends Error {}
@@ -47,7 +50,11 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   const body = await response.json().catch(() => null);
   if (response.status === 401) {
     endSession();
-    throw new SignedOutError(body?.detail);
+    throw new LockedOutError(body?.detail);
+  }
+  if (body?.maintenance) {
+    useSession.setState({ maintenance: true });
+    throw new LockedOutError(body.detail);
   }
   if (response.status === 410) throw new LostImageError(body?.detail);
   if (typeof body?.detail === 'string') throw new Error(body.detail);
@@ -68,6 +75,12 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** Who is signed in. Asking this also tells the server that the page is still used. */
 export const currentSession = () => json<SessionInfo>('/api/session');
+
+export const isUnderMaintenance = async () =>
+  (await json<{ maintenance: boolean }>('/api/status')).maintenance;
+
+export const switchMaintenance = (on: boolean) =>
+  json<{ maintenance: boolean }>('/api/maintenance', asJson('PUT', { on }));
 
 export const signIn = (email: string, password: string) =>
   json<User>('/api/session', asJson('POST', { email, password }));

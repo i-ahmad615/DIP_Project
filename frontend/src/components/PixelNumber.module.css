@@ -1,0 +1,15 @@
+.picture {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  margin: 0 auto;
+  fill: currentColor;
+}
+
+.picture rect {
+  opacity: 0.09;
+}
+
+.picture rect[data-lit] {
+  opacity: 0.88;
+}

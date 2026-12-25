@@ -1,6 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
+  "rewrites": [
+    {
+      "source": "/(how-it-works|compare|about|users|activity|profile|login|signup|forgot-password)",
+      "destination": "/index.html"
+    }
+  ],
   "headers": [
     {
       "source": "/((?!api/).*)",

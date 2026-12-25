@@ -26,6 +26,7 @@ async function report() {
         email: session.user.email,
         admin: session.user.admin,
         hasEmails: session.emails,
+        maintenance: session.maintenance,
         idleMinutes: session.idle_minutes,
         ends: Date.now() + session.seconds_left * 1000,
       });

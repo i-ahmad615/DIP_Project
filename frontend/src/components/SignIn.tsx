@@ -1,62 +1,31 @@
-import { Button, UnstyledButton } from '@mantine/core';
-import { useEffect, useState, type ReactNode } from 'react';
-import crest from '../assets/crest.webp';
+import { Button } from '@mantine/core';
+import { useEffect, useState } from 'react';
+import { openPage, titleOf, useAddress, type SignInPage } from '../address';
 import { currentSession } from '../api/client';
 import { loadApplication } from '../loadApplication';
-import { PROJECT } from '../project';
+import { keepSent, pageOf, readSent, type SentCode } from '../sentCode';
 import { useSession } from '../session';
-import { CoverPicture } from './CoverPicture';
+import { CoverCard } from './CoverCard';
+import cover from './CoverCard.module.css';
+import { LinkLine } from './LinkLine';
 import { AboutUs, ContactAdmin } from './SignInDialogs';
-import { CodeForm, ForgotForm, LoginForm, SignUpForm, type SentCode } from './SignInForms';
+import { CodeForm, ForgotForm, LoginForm, SignUpForm } from './SignInForms';
 import classes from './SignIn.module.css';
-
-type Step = 'login' | 'signup' | 'forgot' | 'code';
-
-const TITLES: Record<Step, string> = {
-  login: 'Login',
-  signup: 'Sign up',
-  forgot: 'Forgot password',
-  code: 'Check your email',
-};
-
-/** The code is valid for ten minutes. */
-const LIFETIME = 10 * 60 * 1000;
-const STORAGE = 'sent-code';
-
-/**
- * Phones often load the page again after somebody looked at the email in another app.
- * This remembers that a code was sent. It does not contain the code or a password.
- */
-function readSent(): SentCode | null {
-  try {
-    const sent = JSON.parse(sessionStorage.getItem(STORAGE) ?? 'null') as SentCode | null;
-    return sent && Date.now() - sent.time < LIFETIME ? sent : null;
-  } catch {
-    return null;
-  }
-}
-
-function LinkLine({ text, action, onClick }: {
-  text?: ReactNode;
-  action: string;
-  onClick: () => void;
-}) {
-  return (
-    <p className={classes.line}>
-      {text} <UnstyledButton onClick={onClick}>{action}</UnstyledButton>
-    </p>
-  );
-}
 
 /** The login card, in front of a photo that shows what the project does. */
 export function SignIn() {
-  const { hasAccounts, hasEmails } = useSession();
+  const { hasAccounts, hasEmails, maintenance } = useSession();
+  const page = useAddress((state) => state.page);
   const [sent, setSent] = useState(readSent);
-  const [step, setStep] = useState<Step>(sent ? 'code' : 'login');
   const [moved, setMoved] = useState(false);
   const [dialog, setDialog] = useState<'about' | 'contact' | null>(null);
   const close = () => setDialog(null);
   const contact = () => setDialog('contact');
+  const canSignUp = hasAccounts && hasEmails && !maintenance;
+  const step =
+    sent && page === pageOf(sent) ? 'code'
+    : page === 'forgot' || (page === 'signup' && canSignUp) ? page
+    : 'login';
 
   // Also wakes the server up while the person is still typing.
   useEffect(() => {
@@ -65,6 +34,7 @@ export function SignIn() {
         useSession.setState({
           hasAccounts: session.accounts,
           hasEmails: session.emails,
+          maintenance: session.maintenance,
           ...(session.accounts && { idleMinutes: session.idle_minutes }),
         }),
       () => undefined,
@@ -79,102 +49,85 @@ export function SignIn() {
     return () => window.removeEventListener('load', load);
   }, []);
 
-  function go(next: Step) {
-    setMoved(true);
-    setStep(next);
-  }
-
   function remember(code: SentCode | null) {
     setSent(code);
-    if (code) sessionStorage.setItem(STORAGE, JSON.stringify(code));
-    else sessionStorage.removeItem(STORAGE);
+    keepSent(code);
   }
 
-  function codeSent(code: SentCode) {
-    remember(code);
-    go('code');
-  }
-
-  function cancel() {
+  function go(to: SignInPage) {
+    setMoved(true);
     remember(null);
-    go('login');
+    // The page that somebody asked for stays the same.
+    openPage(to, { next: useAddress.getState().next });
   }
 
   return (
     <>
-      <main className={classes.page}>
-        <CoverPicture />
-        <div className={classes.card}>
-          <header className={classes.project}>
-            <img src={crest} alt="Crest of Lahore Garrison University" width={68} height={68} />
-            <p>
-              {PROJECT.university}
-              <strong>{PROJECT.title}</strong>
-            </p>
-          </header>
-          <h1>{TITLES[step]}</h1>
+      <CoverCard>
+        <h1>{step === 'code' ? 'Check your email' : titleOf(step)}</h1>
 
-          {step === 'login' && (
-            <>
-              <LoginForm autoFocus={moved} onForgot={() => go('forgot')} />
-              {hasAccounts && hasEmails && (
-                <LinkLine
-                  text="No account yet?"
-                  action="Sign up"
-                  onClick={() => go('signup')}
-                />
-              )}
-            </>
-          )}
-          {step === 'signup' && (
-            <>
-              <SignUpForm onSent={codeSent} />
+        {step === 'login' && (
+          <>
+            <LoginForm autoFocus={moved} onForgot={() => go('forgot')} />
+            {canSignUp && (
               <LinkLine
-                text="Already have an account?"
-                action="Login"
-                onClick={() => go('login')}
+                text="No account yet?"
+                action="Sign up"
+                page="signup"
+                onClick={() => go('signup')}
               />
-            </>
-          )}
-          {step === 'forgot' && (
-            <>
-              {hasEmails ? (
-                <>
-                  <ForgotForm onSent={codeSent} />
-                  <LinkLine
-                    text="No access to your email?"
-                    action="Contact admin"
-                    onClick={contact}
-                  />
-                </>
-              ) : (
-                <div className={classes.form}>
-                  <p className={classes.hint}>The admin can set a new password for you.</p>
-                  <Button classNames={{ root: classes.submit }} onClick={contact}>
-                    Contact admin
-                  </Button>
-                </div>
-              )}
-              <LinkLine action="Back to login" onClick={() => go('login')} />
-            </>
-          )}
-          {step === 'code' && sent && (
-            <>
-              <CodeForm sent={sent} onSent={remember} onDone={() => sessionStorage.removeItem(STORAGE)} />
-              {sent.purpose === 'reset' && (
-                <LinkLine text="No email from us?" action="Contact admin" onClick={contact} />
-              )}
-              <LinkLine action="Back to login" onClick={cancel} />
-            </>
-          )}
+            )}
+          </>
+        )}
+        {step === 'signup' && (
+          <>
+            <SignUpForm onSent={remember} />
+            <LinkLine
+              text="Already have an account?"
+              action="Login"
+              page="login"
+              onClick={() => go('login')}
+            />
+          </>
+        )}
+        {step === 'forgot' && (
+          <>
+            {hasEmails ? (
+              <>
+                <ForgotForm onSent={remember} />
+                <LinkLine
+                  text="No access to your email?"
+                  action="Contact admin"
+                  onClick={contact}
+                />
+              </>
+            ) : (
+              <div className={classes.form}>
+                <p className={classes.hint}>The admin can set a new password for you.</p>
+                <Button classNames={{ root: cover.submit }} onClick={contact}>
+                  Contact admin
+                </Button>
+              </div>
+            )}
+            <LinkLine action="Back to login" page="login" onClick={() => go('login')} />
+          </>
+        )}
+        {step === 'code' && sent && (
+          <>
+            <CodeForm sent={sent} onSent={remember} onDone={() => keepSent(null)} />
+            {sent.purpose === 'reset' && (
+              <LinkLine text="No email from us?" action="Contact admin" onClick={contact} />
+            )}
+            <LinkLine action="Back to login" page="login" onClick={() => go('login')} />
+          </>
+        )}
 
-          <LinkLine
-            text="Who made this project?"
-            action="About us"
-            onClick={() => setDialog('about')}
-          />
-        </div>
-      </main>
+        <LinkLine
+          text="Who made this project?"
+          action="About us"
+          onClick={() => setDialog('about')}
+        />
+      </CoverCard>
       <AboutUs opened={dialog === 'about'} onClose={close} />
       <ContactAdmin opened={dialog === 'contact'} onClose={close} />
     </>

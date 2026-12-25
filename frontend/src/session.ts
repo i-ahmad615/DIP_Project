@@ -20,6 +20,8 @@ interface Session extends Omit<Person, 'name'> {
   hasAccounts: boolean;
   /** Whether the server can send codes by email, which signing up needs. */
   hasEmails: boolean;
+  /** Whether only administrators can use the site right now. */
+  maintenance: boolean;
   /** Without any use for so many minutes, the person is logged out. */
   idleMinutes: number;
   /** When somebody has last used the page, in any tab. */
@@ -44,6 +46,7 @@ export const useSession = create<Session>()(
       ...NOBODY,
       hasAccounts: true,
       hasEmails: true,
+      maintenance: false,
       idleMinutes: 60,
       used: Date.now(),
       reported: 0,
@@ -65,6 +68,9 @@ export function beginSession({ id, name, email, admin }: Person) {
 export function endSession(notice: Session['notice'] = 'expired') {
   if (useSession.getState().name !== null) useSession.setState({ ...NOBODY, notice });
 }
+
+/** Whether this person cannot use the site, because it is under maintenance. */
+export const useClosed = () => useSession((state) => state.maintenance && !state.admin);
 
 /** When this person is logged out without any further use, or null without accounts. */
 export function idleEnd(): number | null {

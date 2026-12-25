@@ -28,7 +28,7 @@ GROUPS = {
     "signups": ("signup_code", "signup", "reset_code", "reset"),
     "users": (
         "user_added", "made_admin", "made_user", "email_added", "password_set", "user_deleted",
-        "renamed", "password_changed", "account_deleted",
+        "renamed", "password_changed", "account_deleted", "closed", "opened",
     ),
     "images": ("upload", "sample", "technique", "download"),
 }  # fmt: skip

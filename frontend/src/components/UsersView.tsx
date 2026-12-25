@@ -6,6 +6,7 @@ import type { User } from '../api/types';
 import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
 import { useSession } from '../session';
 import { showError, useStore } from '../store';
+import { MaintenanceSwitch } from './MaintenanceControls';
 import classes from './UsersView.module.css';
 import { Window } from './Window';
 import frame from './Window.module.css';
@@ -276,6 +277,10 @@ export function UsersView() {
       <section aria-labelledby="add-user">
         <h2 id="add-user">Add a user</h2>
         <AddUser onAdded={(user) => setUsers((list) => [...(list ?? []), user])} />
+      </section>
+      <section aria-labelledby="maintenance">
+        <h2 id="maintenance">Maintenance</h2>
+        <MaintenanceSwitch />
       </section>
       <section aria-labelledby="all-users">
         <h2 id="all-users">

@@ -24,13 +24,13 @@ from fastapi import (
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
 from starlette.exceptions import HTTPException as AnyHTTPException
 
 from . import activity as activity_log
-from . import explain, imaging, mail, sessions, shared
+from . import explain, imaging, mail, maintenance, sessions, shared
 from .accounts import (
     AccountError, Accounts, Attempts, User, check_email, check_name, check_password,
     from_environment, label,
@@ -39,6 +39,7 @@ from .catalog import SAMPLES, START_DIR
 from .codes import WRONG, Codes
 from .database import Unavailable, request_token
 from .limits import Limit
+from .maintenance import Closed
 from .operations import OPERATIONS, Operation, OperationError, Result
 from .passwords import matches
 from .robots import PUZZLES, Robots
@@ -117,7 +118,7 @@ log = logging.getLogger(__name__)
 COOKIE = "session"
 # These answer before sign-in. They also wake the server up for the first image.
 OPEN_PATHS = {
-    "/api/session", "/api/limits", "/api/puzzle",
+    "/api/session", "/api/status", "/api/limits", "/api/puzzle",
     "/api/signup", "/api/signup/confirm", "/api/reset", "/api/reset/confirm",
 }  # fmt: skip
 
@@ -158,15 +159,30 @@ async def require_sign_in(request: Request) -> Response | None:
     if accounts is None or request.url.path in OPEN_PATHS:
         return None
     try:
-        session = await run_in_threadpool(accounts.session_of, request.cookies.get(COOKIE))
+        session = await run_in_threadpool(_session_of, request)
     except (AccountError, Unavailable) as error:
         return no_accounts(request, error)
+    except Closed as error:
+        return closed(request, error)
     if session is None:
         return JSONResponse({"detail": "Sign in to continue."}, 401)
     request.state.session = session
     request.state.user = session.user
     person.set(str(session.user.id))
     return None
+
+
+def _session_of(request: Request) -> Session | None:
+    session = accounts.session_of(request.cookies.get(COOKIE))
+    if session:
+        _require_open(session.user)
+    return session
+
+
+def _require_open(user: User | None = None) -> None:
+    """While the site is under maintenance, only administrators can go on."""
+    if not (user and user.admin) and accounts.maintenance.is_on():
+        raise Closed
 
 
 def _note(request: Request, kind: str, who: str, target: str = "", detail: str = "") -> None:
@@ -193,6 +209,13 @@ def no_accounts(request: Request, error: AccountError | Unavailable) -> JSONResp
     log.error("%s", error)
     message = "The accounts cannot be reached right now. Try again in a moment."
     return JSONResponse({"detail": message}, 503)
+
+
+@api.exception_handler(Closed)
+def closed(_: Request, __: Closed) -> JSONResponse:
+    # The interface shows its page "Under maintenance" when it sees the second value.
+    content = {"detail": maintenance.TEXT, "maintenance": True}
+    return JSONResponse(content, 503, {"Retry-After": "300"})
 
 
 @api.exception_handler(RequestValidationError)
@@ -341,6 +364,10 @@ class NewPassword(BaseModel):
     password: Password
 
 
+class MaintenanceChange(BaseModel):
+    on: bool
+
+
 class Goodbye(BaseModel):
     password: Password
 
@@ -379,12 +406,13 @@ def current_session(request: Request, response: Response) -> dict:
     The interface also asks this while somebody uses the page, which keeps the session.
     """
     if accounts is None:
-        return {"accounts": False, "emails": False, "user": None}
+        return {"accounts": False, "emails": False, "maintenance": False, "user": None}
     accounts.prepare()
     session = accounts.session_of(request.cookies.get(COOKIE))
     answer = {
         "accounts": True,
         "emails": mail.is_set_up(),
+        "maintenance": accounts.maintenance.is_on(),
         "user": None,
         "idle_minutes": sessions.IDLE // 60,
         "seconds_left": None,
@@ -394,6 +422,12 @@ def current_session(request: Request, response: Response) -> dict:
         answer["user"] = session.user.describe()
         answer["seconds_left"] = session.ends() - int(time.time())
     return answer
+
+
+@api.get("/status")
+def status() -> dict[str, bool]:
+    """For the page "Under maintenance". Unlike /session, this does not keep a session alive."""
+    return {"maintenance": accounts is not None and accounts.maintenance.is_on()}
 
 
 def _take_try(request: Request, email: str) -> None:
@@ -421,6 +455,7 @@ def sign_in(request: Request, response: Response, details: SignIn) -> dict:
             text += " Log in with your LGU email address."
         raise HTTPException(403, text)
     attempts.passed(_address(request), email)
+    _require_open(user)
     _set_cookie(response, user)
     _note(request, "login", user.label)
     return user.describe()
@@ -461,6 +496,7 @@ def sign_up(request: Request, details: SignUp) -> dict[str, str]:
     The answer is the same when there is an account already. Only the email tells.
     """
     people = _used_accounts()
+    _require_open()
     name, email = check_name(details.name), check_email(details.email)
     _require_person(people, details.proof)
     content = {"email": email, "name": name}
@@ -478,6 +514,7 @@ def sign_up(request: Request, details: SignUp) -> dict[str, str]:
 @api.post("/signup/confirm", status_code=201)
 def finish_sign_up(request: Request, response: Response, details: Confirmation) -> dict:
     people = _used_accounts()
+    _require_open()
     check_password(details.password)
     with codes.using(people.key(), "signup", details.ticket, details.code) as content:
         user = people.join(content["name"], content["email"], details.password)
@@ -648,6 +685,16 @@ def delete_user(request: Request, actor: Administrator, user_id: UserId) -> None
     user = accounts.remove(actor, user_id)
     if user:
         _note(request, "user_deleted", actor.label, user.label)
+
+
+@api.put("/maintenance")
+def switch_maintenance(
+    request: Request, actor: Administrator, change: MaintenanceChange
+) -> dict[str, bool]:
+    """Close the site for everybody but administrators, or open it again."""
+    if accounts.close_site(actor, change.on):
+        _note(request, "closed" if change.on else "opened", actor.label)
+    return {"maintenance": change.on}
 
 
 @api.get("/activity")
@@ -970,14 +1017,30 @@ def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
     return {**figure, "params": run.params, "picture": picture}
 
 
+# Every page of the interface has its own address, but they are all the same file. It looks at
+# the address to know what to show. The same list is in frontend/src/address.ts, and in
+# vercel.json, so that online nobody has to wait for this server.
+PAGES = (
+    "/how-it-works", "/compare", "/about", "/users", "/activity", "/profile",
+    "/login", "/signup", "/forgot-password",
+)  # fmt: skip
+
+
 @app.exception_handler(AnyHTTPException)
 async def not_a_file(request: Request, error: AnyHTTPException) -> Response:
-    """Never keep the answer that a file is missing.
+    """Answer an address that is not a file: with a page, or that there is nothing.
 
-    While a new version goes online, a file of it can be missing for a few seconds. Browsers
-    keep everything in "/assets" for a year (see vercel.json), so the page would stay broken.
+    Browsers must not keep this. While a new version goes online, a file of it can be missing
+    for a few seconds. They keep everything in "/assets" for a year (see vercel.json), so the
+    page would stay broken.
     """
-    response = await http_exception_handler(request, error)
+    index = STATIC_DIR / "index.html"
+    is_opened = "text/html" in request.headers.get("accept", "")
+    if error.status_code == 404 and is_opened and index.is_file():
+        found = request.url.path.rstrip("/") in PAGES
+        response = HTMLResponse(index.read_bytes(), 200 if found else 404)
+    else:
+        response = await http_exception_handler(request, error)
     response.headers["Cache-Control"] = "no-store"
     return response
 

@@ -32,32 +32,30 @@
   gap: 2px;
 }
 
-.views button {
+.views a {
   height: 38px;
   padding: 0 14px;
-  border: 0;
-  background: none;
   border-radius: 19px;
   color: var(--ink-soft);
-  cursor: pointer;
-  font: inherit;
   font-size: 16px;
+  line-height: 38px;
+  text-decoration: none;
   white-space: nowrap;
 }
 
-.views button:hover {
+.views a:hover {
   background: var(--shade);
   color: var(--ink);
 }
 
-.views button[aria-current] {
+.views a[aria-current] {
   background: var(--panel);
   box-shadow: 0 1px 5px rgb(58 28 12 / 18%);
   color: var(--ink);
   font-weight: 600;
 }
 
-.views button:focus-visible {
+.views a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -135,7 +133,7 @@
     scrollbar-width: none;
   }
 
-  .views button {
+  .views a {
     height: 38px;
     padding: 0 10px;
   }
@@ -150,7 +148,7 @@
 }
 
 @media (max-width: 640px) {
-  .views button {
+  .views a {
     padding: 0 7px;
     font-size: 15px;
   }

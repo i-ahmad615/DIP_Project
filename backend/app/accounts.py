@@ -25,6 +25,7 @@ from pathlib import Path
 from . import passwords, sessions
 from .database import BlobFile, LocalDatabase, OnlineDatabase
 from .limits import Limit
+from .maintenance import Maintenance
 from .sessions import Ended, Session
 
 FIRST_ADMIN = "admin"
@@ -272,6 +273,7 @@ class Accounts:
         self._database = database
         self._admin_password = admin_password
         self._ended = Ended()
+        self.maintenance = Maintenance(self._is_closed)
         # Separate, so that failed sign-ins do not disturb those who are signed in.
         self._for_sign_in = Allowance()
         self._for_tokens = Allowance()
@@ -416,6 +418,26 @@ class Accounts:
             if not is_new or state == state_of(user):
                 break
         return found
+
+    # Under maintenance
+
+    def _is_closed(self) -> bool:
+        return self._read(lambda connection: _setting(connection, "closed") == "yes", USUAL_AGE)
+
+    def close_site(self, actor: User, closed: bool) -> bool:
+        """Let only administrators in, or everybody again. Returns whether that is new."""
+        value = "yes" if closed else "no"
+
+        def work(connection: sqlite3.Connection) -> bool:
+            _require_admin(connection, actor)
+            if (_setting(connection, "closed") or "no") == value:
+                return False
+            _set(connection, "closed", value)
+            return True
+
+        changed = self._database.change(work)
+        self.maintenance.tell(closed)
+        return changed
 
     # Signing up, and choosing a new password by email
 

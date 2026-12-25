@@ -17,7 +17,8 @@ from app.limits import Limit
 
 PASSWORD = "first password"
 SIGNED_OUT = {
-    "accounts": True, "emails": False, "user": None, "idle_minutes": 60, "seconds_left": None,
+    "accounts": True, "emails": False, "maintenance": False, "user": None, "idle_minutes": 60,
+    "seconds_left": None,
 }  # fmt: skip
 
 
@@ -66,7 +67,8 @@ def add(client, name, password="secret 11", admin=False, email=None):
 
 def test_without_accounts_everything_is_open(client, monkeypatch):
     monkeypatch.setattr(main, "accounts", None)
-    assert client.get("/api/session").json() == {"accounts": False, "emails": False, "user": None}
+    session = {"accounts": False, "emails": False, "maintenance": False, "user": None}
+    assert client.get("/api/session").json() == session
     assert client.post("/api/samples/coins").status_code == 201
     assert client.get("/api/users").status_code == 403
 

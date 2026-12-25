@@ -30,6 +30,8 @@ const TEXTS: Record<string, (target: string) => string> = {
   signup: () => 'Signed up',
   reset_code: () => 'Asked for a code for a new password',
   reset: () => 'Chose a new password',
+  closed: () => 'Started maintenance',
+  opened: () => 'Ended maintenance',
   user_added: (target) => `Added the user ${target}`,
   made_admin: (target) => `Made ${target} an administrator`,
   made_user: (target) => `Took the administrator role from ${target}`,

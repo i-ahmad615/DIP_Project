@@ -5,27 +5,20 @@ import {
   IconEye, IconEyeOff, IconKeyFilled, IconLockFilled, IconMailFilled, IconUserFilled,
 } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { askForCode, confirmCode, signIn, type CodePurpose } from '../api/client';
+import { linkTo } from '../address';
+import { askForCode, confirmCode, signIn } from '../api/client';
 import { loadApplication } from '../loadApplication';
 import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
 import { proveHuman, type Proof } from '../robot';
+import type { SentCode } from '../sentCode';
 import { beginSession, useSession, type Person } from '../session';
 import { useStore } from '../store';
+import cover from './CoverCard.module.css';
 import classes from './SignIn.module.css';
 
 const CODE_LENGTH = 6;
 /** Seconds until another code can be asked for. */
 const PAUSE = 60;
-
-/** A code that is on its way by email. */
-export interface SentCode {
-  purpose: CodePurpose;
-  ticket: string;
-  email: string;
-  /** Only when somebody signs up. */
-  name?: string;
-  time: number;
-}
 
 type Errors = Partial<Record<'name' | 'email' | 'code' | 'password' | 'robot' | 'all', string>>;
 
@@ -140,7 +133,7 @@ function Problem({ text }: { text?: string }) {
 const NO_EMAIL = 'Enter your LGU email address.';
 
 export function LoginForm({ autoFocus, onForgot }: { autoFocus: boolean; onForgot: () => void }) {
-  const { hasAccounts, notice, idleMinutes } = useSession();
+  const { hasAccounts, maintenance, notice, idleMinutes } = useSession();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -165,6 +158,11 @@ export function LoginForm({ autoFocus, onForgot }: { autoFocus: boolean; onForgo
             idle: `You were logged out, because nobody used the page for ${idleMinutes} minutes. The images were deleted.`,
             deleted: 'Your account was deleted.',
           }[notice]}
+        </p>
+      )}
+      {maintenance && !errors.all && (
+        <p className={classes.hint}>
+          The site is under maintenance. Only administrators can log in right now.
         </p>
       )}
       {hasAccounts ? (
@@ -198,12 +196,10 @@ export function LoginForm({ autoFocus, onForgot }: { autoFocus: boolean; onForgo
         />
       )}
       {hasAccounts && (
-        <UnstyledButton className={classes.forgot} onClick={onForgot}>
-          Forgot password?
-        </UnstyledButton>
+        <a className={classes.forgot} {...linkTo('forgot', onForgot)}>Forgot password?</a>
       )}
       <Problem text={errors.all} />
-      <Button type="submit" classNames={{ root: classes.submit }} loading={busy}>Login</Button>
+      <Button type="submit" classNames={{ root: cover.submit }} loading={busy}>Login</Button>
     </form>
   );
 }
@@ -299,7 +295,7 @@ export function SignUpForm({ onSent }: { onSent: (code: SentCode) => void }) {
       />
       <RobotCheck check={check} error={errors.robot} />
       <Problem text={errors.all} />
-      <Button type="submit" classNames={{ root: classes.submit }} loading={busy}>Send code</Button>
+      <Button type="submit" classNames={{ root: cover.submit }} loading={busy}>Send code</Button>
     </form>
   );
 }
@@ -332,7 +328,7 @@ export function ForgotForm({ onSent }: { onSent: (code: SentCode) => void }) {
       />
       <RobotCheck check={check} error={errors.robot} />
       <Problem text={errors.all} />
-      <Button type="submit" classNames={{ root: classes.submit }} loading={busy}>Send code</Button>
+      <Button type="submit" classNames={{ root: cover.submit }} loading={busy}>Send code</Button>
     </form>
   );
 }
@@ -414,7 +410,7 @@ export function CodeForm({ sent, onSent, onDone }: {
         onChange={(event) => setPassword(event.currentTarget.value)}
       />
       <Problem text={errors.all} />
-      <Button type="submit" classNames={{ root: classes.submit }} loading={busy}>
+      <Button type="submit" classNames={{ root: cover.submit }} loading={busy}>
         {purpose === 'signup' ? 'Create account' : 'Save password'}
       </Button>
       <UnstyledButton

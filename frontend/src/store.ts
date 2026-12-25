@@ -1,6 +1,7 @@
 import { notifications } from '@mantine/notifications';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { openPage, useAddress, type Page, type View } from './address';
 import * as api from './api/client';
 import { forget, isKnown, recall } from './api/history';
 import type { Condition, ImageInfo, Operation, Param, Params, Sample } from './api/types';
@@ -26,15 +27,13 @@ export interface Entry {
 
 export const MAX_COMPARE = 4;
 
-export type View =
-  | 'workspace' | 'explain' | 'compare' | 'about' | 'users' | 'activity' | 'profile';
-
 /** Pages that have nothing to show without an image. */
 export type ImageView = Extract<View, 'explain' | 'compare'>;
-const needsImage = (view: View): view is ImageView => view === 'explain' || view === 'compare';
+export const needsImage = (page: Page | null): page is ImageView =>
+  page === 'explain' || page === 'compare';
 
-/** Pages that are not about the images. */
-export const isPage = (view: View) => ['about', 'users', 'activity', 'profile'].includes(view);
+/** Pages that work with the images. */
+export const worksWithImages = (page: Page | null) => page === 'workspace' || needsImage(page);
 
 interface State {
   status: 'loading' | 'ready' | 'offline';
@@ -43,7 +42,6 @@ interface State {
   /** Whose images these are. */
   owner: string | null;
   entries: Entry[];
-  view: View;
   /** A page that was asked for when there was no image yet. */
   wanted: ImageView | null;
   /** The image on screen. */
@@ -92,7 +90,6 @@ const INITIAL: State = {
   samples: [],
   owner: null,
   entries: [],
-  view: 'workspace',
   wanted: null,
   selectedId: null,
   inputId: null,
@@ -106,11 +103,13 @@ const INITIAL: State = {
   presenting: false,
 };
 
-export function showError(error: unknown) {
+export function showError(error: unknown, subject?: string) {
+  if (error instanceof api.LockedOutError) return;
+  const reason = error instanceof Error ? error.message : String(error);
   notifications.show({
     color: 'red',
     title: 'Something went wrong',
-    message: error instanceof Error ? error.message : String(error),
+    message: subject ? `${subject}: ${reason}` : reason,
     autoClose: 7000,
   });
 }
@@ -124,7 +123,6 @@ function without(state: State, ids: string[]): Partial<State> {
   const inputId = keep(state.inputId) ?? lastUpload ?? entries.at(-1)?.image.id ?? null;
   return {
     entries,
-    view: entries.length === 0 && needsImage(state.view) ? 'workspace' : state.view,
     inputId,
     selectedId: keep(state.selectedId) ?? inputId,
     secondId: keep(state.secondId),
@@ -135,19 +133,23 @@ function without(state: State, ids: string[]): Partial<State> {
 export const useStore = create<State & Actions>()(
   persist(
     (set, get) => {
+      function leaveOut(ids: string[]) {
+        set(without(get(), ids));
+        if (get().entries.length === 0 && needsImage(useAddress.getState().page)) {
+          openPage('workspace', { replace: true });
+        }
+      }
+
       function addUpload(image: ImageInfo, use: 'input' | 'second', wanted: ImageView | null) {
         const entry: Entry = { image, title: image.name, detail: 'Original', origin: null };
+        const isSecond = use === 'second' && get().inputId !== null;
         set((state) => ({
           entries: [...state.entries, entry],
           wanted: null,
-          ...(use === 'second' && state.inputId
-            ? { secondId: image.id }
-            : {
-                inputId: image.id,
-                selectedId: image.id,
-                view: wanted ?? (state.view === 'explain' ? 'explain' : 'workspace'),
-              }),
+          ...(isSecond ? { secondId: image.id } : { inputId: image.id, selectedId: image.id }),
         }));
+        if (isSecond) return;
+        openPage(wanted ?? (useAddress.getState().page === 'explain' ? 'explain' : 'workspace'));
       }
 
       return {
@@ -165,7 +167,8 @@ export const useStore = create<State & Actions>()(
             const [{ operations, samples }] = await Promise.all([api.loadCatalog(), recall()]);
             const ids = get().entries.map((entry) => entry.image.id);
             const missing = ids.filter((id) => !isKnown(id));
-            set({ operations, samples, status: 'ready', ...without(get(), missing) });
+            if (missing.length > 0) leaveOut(missing);
+            set({ operations, samples, status: 'ready' });
             if (missing.length > 0) {
               notifications.show({
                 title: 'Some images are gone',
@@ -178,7 +181,12 @@ export const useStore = create<State & Actions>()(
         },
 
         enter: async (owner) => {
-          if (get().owner !== owner && get().entries.length > 0) await get().clear();
+          const before = get().owner;
+          if (before !== null && before !== owner) {
+            // This person has not asked for the page that the other one had open.
+            useAddress.setState({ next: null });
+          }
+          if (before !== owner && get().entries.length > 0) await get().clear();
           set({ owner });
         },
 
@@ -197,8 +205,7 @@ export const useStore = create<State & Actions>()(
                 });
               }
             } catch (error) {
-              const reason = error instanceof Error ? error.message : String(error);
-              showError(`${file.name}: ${reason}`);
+              showError(error, file.name);
             }
           }
           set({ uploading: false });
@@ -276,10 +283,11 @@ export const useStore = create<State & Actions>()(
           }));
         },
 
-        setView: (view) =>
-          set(({ entries }) =>
-            entries.length === 0 && needsImage(view) ? { wanted: view } : { view, wanted: null },
-          ),
+        setView: (view) => {
+          const isMissing = needsImage(view) && get().entries.length === 0;
+          set({ wanted: isMissing ? view : null });
+          if (!isMissing) openPage(view);
+        },
         setWanted: (wanted) => set({ wanted }),
         setPresenting: (presenting) => set({ presenting }),
         setInput: (inputId) => set({ inputId }),
@@ -315,7 +323,7 @@ export const useStore = create<State & Actions>()(
           }),
 
         remove: (ids) => {
-          set(without(get(), ids));
+          leaveOut(ids);
           forget(ids, get().entries.map((entry) => entry.image.id));
           for (const id of ids) void api.deleteImage(id).catch(() => undefined);
         },
@@ -335,8 +343,8 @@ export const useStore = create<State & Actions>()(
       name: 'image-workspace',
       version: 1,
       storage: createJSONStorage(() => sessionStorage),
-      partialize: ({ owner, entries, view, selectedId, inputId, secondId, compareIds, operationId, params }) => ({
-        owner, entries, view, selectedId, inputId, secondId, compareIds, operationId, params,
+      partialize: ({ owner, entries, selectedId, inputId, secondId, compareIds, operationId, params }) => ({
+        owner, entries, selectedId, inputId, secondId, compareIds, operationId, params,
       }),
     },
   ),

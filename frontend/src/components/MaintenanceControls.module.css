@@ -1,0 +1,38 @@
+.bar {
+  display: flex;
+  box-sizing: border-box;
+  flex: none;
+  align-items: center;
+  padding: 8px 12px 8px 18px;
+  gap: 10px;
+}
+
+.bar svg {
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.bar p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 21px;
+}
+
+.bar button {
+  flex: none;
+  margin-left: auto;
+}
+
+/* The usual gray is hard to see on glass. */
+.input:not(:checked) ~ .track {
+  border-color: var(--ink-soft);
+  background: var(--field);
+}
+
+.input:not(:checked) ~ .track .thumb {
+  background: var(--ink-soft);
+}
+
+.input:not(:checked) ~ .track .thumb::before {
+  display: none;
+}

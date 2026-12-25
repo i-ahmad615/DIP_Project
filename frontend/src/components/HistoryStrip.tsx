@@ -1,15 +1,16 @@
 import { ActionIcon, Button, Group, Popover, Text, Tooltip } from '@mantine/core';
 import { IconCheck, IconTrash, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
+import { useAddress } from '../address';
 import { MAX_COMPARE, useStore, type Entry } from '../store';
 import classes from './HistoryStrip.module.css';
 import { ServerImage } from './ServerImage';
 
 function Card({ entry }: { entry: Entry }) {
   const id = entry.image.id;
-  const comparing = useStore((state) => state.view === 'compare');
+  const comparing = useAddress((state) => state.page === 'compare');
   const active = useStore((state) =>
-    state.view === 'compare' ? state.compareIds.includes(id) : state.selectedId === id,
+    comparing ? state.compareIds.includes(id) : state.selectedId === id,
   );
   const isInput = useStore((state) => state.inputId === id);
   const select = useStore((state) => state.select);
@@ -56,7 +57,7 @@ function Card({ entry }: { entry: Entry }) {
 
 export function HistoryStrip() {
   const entries = useStore((state) => state.entries);
-  const comparing = useStore((state) => state.view === 'compare');
+  const comparing = useAddress((state) => state.page === 'compare');
   const remove = useStore((state) => state.remove);
   const [asking, setAsking] = useState(false);
   const results = entries.filter((entry) => entry.origin);

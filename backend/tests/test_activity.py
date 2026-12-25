@@ -124,7 +124,7 @@ def test_every_kind_belongs_to_one_group():
     source = Path(main.__file__).read_text()
     used = set(re.findall(r'_note(?:_work)?\(\w+, "(\w+)"', source)) | {"idle", "made_user"}
     assert len(kinds) == len(set(kinds)) and used <= set(kinds)
-    assert set(kinds) - used <= {"logout", "made_admin"}
+    assert set(kinds) - used <= {"logout", "made_admin", "opened"}
 
 
 def test_work_goes_on_when_the_log_cannot_be_written(server, monkeypatch, fresh):  # noqa: F811

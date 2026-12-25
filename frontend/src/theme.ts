@@ -28,6 +28,7 @@ export const theme = createTheme({
     Checkbox: { defaultProps: { radius: 5 } },
     Input: { defaultProps: { radius: 'xl' } },
     SegmentedControl: { defaultProps: { radius: 'xl' } },
+    Notification: { defaultProps: { closeButtonProps: { 'aria-label': 'Close' } } },
   },
 });
 
