@@ -52,6 +52,10 @@ class LocalDatabase:
     def __init__(self, path: Path):
         self._path = path
 
+    def is_older(self, max_age: float) -> bool:
+        """Whether reading with this ``max_age`` would need the online file."""
+        return False
+
     def read(self, work: Work[T], max_age: float) -> T | None:
         """The result of ``work``, or None when there is no file yet."""
         if not self._path.exists() or self._path.stat().st_size == 0:
@@ -139,6 +143,9 @@ class BlobFile:
             raise Unavailable(f"Saving the accounts failed: {error}") from error
 
 
+PAUSE_AFTER_FAILURE = 30  # seconds
+
+
 class OnlineDatabase:
     """The SQLite file in the Blob store, with a copy on the disk of this server."""
 
@@ -148,6 +155,7 @@ class OnlineDatabase:
         self._copy: Path | None = None
         self._version: str | None = None
         self._checked = float("-inf")
+        self._failed = float("-inf")
         self._lock = threading.Lock()
 
     def _keep(self, path: Path | None, version: str | None) -> None:
@@ -171,15 +179,21 @@ class OnlineDatabase:
         else:
             self._checked = time.monotonic()
 
+    def is_older(self, max_age: float) -> bool:
+        return time.monotonic() - self._checked > max_age
+
     def read(self, work: Work[T], max_age: float) -> T | None:
         """The result of ``work`` on a copy that is at most ``max_age`` seconds old."""
         with self._lock:
-            if self._copy is None or time.monotonic() - self._checked > max_age:
+            # When the store does not answer, waiting for it each time would be slow.
+            pause = max_age > 0 and time.monotonic() - self._failed < PAUSE_AFTER_FAILURE
+            if self._copy is None or (self.is_older(max_age) and not pause):
                 try:
                     self._refresh()
                 except Unavailable as error:
                     if self._copy is None:
                         raise
+                    self._failed = time.monotonic()
                     log.warning("Working with an older copy. %s", error)
             if self._copy is None:
                 return None

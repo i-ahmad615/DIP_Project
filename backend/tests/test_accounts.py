@@ -339,6 +339,36 @@ def test_online_accounts_are_not_read_for_every_request(blob_store):
     assert len(blob_store.calls) == before
 
 
+def test_an_attack_cannot_use_up_the_reads_of_a_month(blob_store, monkeypatch):
+    now = [accounts_module.time.monotonic()]
+    monkeypatch.setattr(accounts_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(accounts_module, "_matches", lambda password, stored: password == stored)
+    monkeypatch.setattr(accounts_module, "_hash", lambda password: password)
+    accounts = server_copy()
+    admin = accounts.sign_in("admin", PASSWORD)
+    old = accounts.new_token(admin)
+    accounts.update(admin, admin.id, password="secret 2")
+    before, day = len(blob_store.calls), 24 * 60 * 60
+    for _ in range(day // 30):
+        now[0] += 30
+        assert accounts.sign_in("nobody", "wrong") is None
+        assert accounts.sign_in("admin", PASSWORD) is None
+        assert accounts.user_of(old) is None
+    assert set(blob_store.calls[before:]) == {"GET"}
+    assert (len(blob_store.calls) - before) * 30 < 10_000
+
+
+def test_a_store_that_does_not_answer_is_not_asked_all_the_time(blob_store):
+    accounts = server_copy()
+    token = accounts.new_token(accounts.sign_in("admin", PASSWORD))
+    accounts._database._checked = float("-inf")
+    blob_store.broken = True
+    before = len(blob_store.calls)
+    for _ in range(10):
+        assert accounts.user_of(token)
+    assert len(blob_store.calls) == before + 1
+
+
 def test_a_new_password_is_known_to_all_copies_at_once(blob_store):
     one, two = server_copy(), server_copy()
     admin = one.sign_in("admin", PASSWORD)

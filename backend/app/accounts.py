@@ -27,8 +27,9 @@ LOCAL_FILE = Path(__file__).resolve().parents[1] / "accounts.db"
 
 LIFETIME = 7 * 24 * 60 * 60
 # Seconds that a copy of the accounts may be old. A removed account can therefore
-# still be used for up to five minutes on another copy of the server.
-USUAL_AGE = 5 * 60
+# still be used for up to ten minutes on another copy of the server. The free plan
+# allows 10,000 reads of the online file a month, and nobody can sign in after that.
+USUAL_AGE = 10 * 60
 RECENT_AGE = 2
 
 USERNAME = re.compile(r"[^\W_][\w .@/+-]{1,39}")
@@ -161,12 +162,40 @@ def _require_admin(connection: sqlite3.Connection, actor: User) -> None:
         raise AccountError("Only administrators can manage users.", 403)
 
 
+class Allowance:
+    """Limits the reads that somebody outside can cause: a few at once, then one every
+    ten minutes. Without a limit, wrong passwords could use up the reads of a month."""
+
+    AT_ONCE = 20
+    PAUSE = 10 * 60
+
+    def __init__(self) -> None:
+        self._left = float(self.AT_ONCE)
+        self._counted = time.monotonic()
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            self._left = min(self.AT_ONCE, self._left + (now - self._counted) / self.PAUSE)
+            self._counted = now
+            if self._left < 1:
+                return False
+            self._left -= 1
+            return True
+
+
 class Accounts:
     def __init__(self, database: LocalDatabase | OnlineDatabase, admin_password: str):
         self._database = database
         self._admin_password = admin_password
+        # Separate, so that failed sign-ins do not disturb those who are signed in.
+        self._for_sign_in = Allowance()
+        self._for_tokens = Allowance()
 
-    def _read(self, work, max_age: float):
+    def _read(self, work, max_age: float, allowance: Allowance | None = None):
+        if allowance and self._database.is_older(max_age) and not allowance.take():
+            max_age = USUAL_AGE
         result = self._database.read(work, max_age)
         if result is None:
             self._database.change(self._set_up)
@@ -190,13 +219,16 @@ class Accounts:
         It is done only once, so that the password can be changed on the page
         "Users" as well. A new value helps when that password is forgotten.
         """
-        used = _setting(connection, "first_password")
-        if used and _matches(self._admin_password, used):
+        if self._first_password_was_used(connection):
             return None
         password = _hash(self._admin_password)
         _set(connection, "first_password", password)
         connection.execute("DELETE FROM users WHERE lookup = ?", [FIRST_ADMIN])
         return _insert(connection, FIRST_ADMIN, password, True)
+
+    def _first_password_was_used(self, connection: sqlite3.Connection) -> bool:
+        used = _setting(connection, "first_password")
+        return used is not None and _matches(self._admin_password, used)
 
     # Signing in
 
@@ -204,8 +236,10 @@ class Accounts:
         if len(password) > MAX_PASSWORD:
             return None
         tried = None
-        for max_age in (USUAL_AGE, RECENT_AGE):
-            user = self._read(lambda connection: (_by_name(connection, username),), max_age)[0]
+        for max_age, allowance in (USUAL_AGE, None), (RECENT_AGE, self._for_sign_in):
+            user = self._read(
+                lambda connection: (_by_name(connection, username),), max_age, allowance
+            )[0]
             stored = user.password if user else NOBODY
             if stored == tried:
                 break
@@ -214,7 +248,8 @@ class Accounts:
             tried = stored
         is_first = _lookup(username) == FIRST_ADMIN and self._admin_password
         if is_first and hmac.compare_digest(password.encode(), self._admin_password.encode()):
-            return self._database.change(self._reset_first_admin)
+            if not self._read(self._first_password_was_used, USUAL_AGE):
+                return self._database.change(self._reset_first_admin)
         return None
 
     def new_token(self, user: User) -> str:
@@ -236,8 +271,11 @@ class Accounts:
         # A token that is newer than this copy of the accounts can belong to a change
         # that is not in the copy yet. One second is added because tokens have no fractions.
         since_sign_in = max(0, time.time() - (int(expires) - LIFETIME) - 1)
-        for max_age in (USUAL_AGE, min(RECENT_AGE, since_sign_in)):
-            user = self._read(lambda connection: (_by_id(connection, int(user_id)),), max_age)[0]
+        recent = min(RECENT_AGE, since_sign_in)
+        for max_age, allowance in (USUAL_AGE, None), (recent, self._for_tokens):
+            user = self._read(
+                lambda connection: (_by_id(connection, int(user_id)),), max_age, allowance
+            )[0]
             if user and _fingerprint(user) == fingerprint:
                 return user
         return None

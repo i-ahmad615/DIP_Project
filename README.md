@@ -99,7 +99,8 @@ own computer:
   a copy does not know an image, the browser sends what is needed to make it again.
 - The disk of the server is emptied when it sleeps. The SQLite file with the accounts is
   therefore kept in a private Vercel Blob store, which is part of the free plan. After an
-  account is deleted, its last session can go on for up to five minutes.
+  account is deleted, its last session can go on for up to ten minutes. The free plan
+  allows 10,000 reads of this file a month, so the server limits how often it reads it.
 
 To put your own copy online, import the repository in Vercel and set the root
 directory to `backend`. Connect a private Blob store to the project, add the environment
