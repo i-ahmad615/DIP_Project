@@ -21,7 +21,9 @@ async function report() {
     const session = await currentSession();
     if (session.user) {
       useSession.setState({
-        name: session.user.username,
+        id: session.user.id,
+        name: session.user.name,
+        email: session.user.email,
         admin: session.user.admin,
         hasEmails: session.emails,
         idleMinutes: session.idle_minutes,

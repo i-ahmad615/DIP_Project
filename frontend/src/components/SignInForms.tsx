@@ -6,11 +6,10 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { askForCode, confirmCode, signIn, type CodePurpose } from '../api/client';
-import type { User } from '../api/types';
 import { loadApplication } from '../loadApplication';
 import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
 import { proveHuman, type Proof } from '../robot';
-import { beginSession, useSession } from '../session';
+import { beginSession, useSession, type Person } from '../session';
 import { useStore } from '../store';
 import classes from './SignIn.module.css';
 
@@ -22,9 +21,9 @@ const PAUSE = 60;
 export interface SentCode {
   purpose: CodePurpose;
   ticket: string;
-  username: string;
-  /** Only known when somebody signs up. */
-  email?: string;
+  email: string;
+  /** Only when somebody signs up. */
+  name?: string;
   time: number;
 }
 
@@ -57,9 +56,11 @@ function useForm(check: () => Errors, work: () => Promise<void>) {
 }
 
 /** Go on to the application. */
-async function start(user: Pick<User, 'username' | 'admin'>) {
-  await Promise.all([useStore.getState().enter(user.username), loadApplication()]);
-  beginSession(user.username, user.admin);
+async function start(person: Person) {
+  // Two people with the same name must not see the images of each other.
+  const owner = person.id === null ? person.name : `account ${person.id}`;
+  await Promise.all([useStore.getState().enter(owner), loadApplication()]);
+  beginSession(person);
 }
 
 function Field({ label, icon, ...props }: TextInputProps & { label: string; icon: ReactNode }) {
@@ -78,6 +79,21 @@ function Field({ label, icon, ...props }: TextInputProps & { label: string; icon
       rightSectionWidth={56}
       autoCapitalize="none"
       spellCheck={false}
+      {...props}
+    />
+  );
+}
+
+/** Only addresses of the university can log in. */
+function EmailField(props: Omit<TextInputProps, 'label'>) {
+  return (
+    <Field
+      label="LGU email address"
+      icon={<IconMailFilled size={20} aria-hidden />}
+      type="email"
+      name="email"
+      autoComplete="username"
+      maxLength={200}
       {...props}
     />
   );
@@ -118,53 +134,60 @@ function PasswordField({ value, ...props }: Omit<TextInputProps, 'label'> & {
 
 function Problem({ text }: { text?: string }) {
   if (!text) return null;
-  // Keeps a roll number, such as Fa-23/BSCS/085, on one line.
-  const parts = text.split(/(\S+\/\S+)/);
-  return (
-    <p role="alert" className={classes.error}>
-      {parts.map((part, index) =>
-        index % 2 ? <span key={index} className={classes.roll}>{part}</span> : part,
-      )}
-    </p>
-  );
+  return <p role="alert" className={classes.error}>{text}</p>;
 }
+
+const NO_EMAIL = 'Enter your LGU email address.';
 
 export function LoginForm({ autoFocus, onForgot }: { autoFocus: boolean; onForgot: () => void }) {
   const { hasAccounts, notice, idleMinutes } = useSession();
+  const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const { errors, busy, submit } = useForm(
     () => {
-      if (!name.trim()) {
-        const what = hasAccounts ? 'roll number or email address' : 'name or roll number';
-        return { name: `Enter your ${what}.` };
-      }
-      return hasAccounts && !password ? { password: 'Enter your password.' } : {};
+      if (!hasAccounts) return name.trim() ? {} : { name: 'Enter your name.' };
+      if (!email.trim()) return { email: NO_EMAIL };
+      return password ? {} : { password: 'Enter your password.' };
     },
-    async () =>
-      start(hasAccounts ? await signIn(name, password) : { username: name.trim(), admin: false }),
+    async () => {
+      const guest = { id: null, name: name.trim(), email: null, admin: false };
+      await start(hasAccounts ? await signIn(email, password) : guest);
+    },
   );
 
   return (
     <form className={classes.form} onSubmit={submit} noValidate>
       {notice && !errors.all && (
         <p className={classes.hint} role="status">
-          {notice === 'expired'
-            ? 'Your session has ended. Log in again to continue.'
-            : `You were logged out, because nobody used the page for ${idleMinutes} minutes. The images were deleted.`}
+          {{
+            expired: 'Your session has ended. Log in again to continue.',
+            idle: `You were logged out, because nobody used the page for ${idleMinutes} minutes. The images were deleted.`,
+            deleted: 'Your account was deleted.',
+          }[notice]}
         </p>
       )}
-      <Field
-        label={hasAccounts ? 'Roll number or email' : 'Name or roll number'}
-        icon={<IconUserFilled size={20} aria-hidden />}
-        name="username"
-        autoComplete="username"
-        autoFocus={autoFocus}
-        maxLength={hasAccounts ? 200 : 60}
-        value={name}
-        error={errors.name}
-        onChange={(event) => setName(event.currentTarget.value)}
-      />
+      {hasAccounts ? (
+        <EmailField
+          autoFocus={autoFocus}
+          value={email}
+          error={errors.email}
+          onChange={(event) => setEmail(event.currentTarget.value)}
+        />
+      ) : (
+        <Field
+          label="Name"
+          icon={<IconUserFilled size={20} aria-hidden />}
+          name="name"
+          autoComplete="name"
+          autoCapitalize="words"
+          autoFocus={autoFocus}
+          maxLength={60}
+          value={name}
+          error={errors.name}
+          onChange={(event) => setName(event.currentTarget.value)}
+        />
+      )}
       {hasAccounts && (
         <PasswordField
           label="Password"
@@ -238,53 +261,41 @@ function RobotCheck({ check, error }: { check: ReturnType<typeof useRobotCheck>;
 const NOT_TICKED = 'Tick this box first.';
 
 export function SignUpForm({ onSent }: { onSent: (code: SentCode) => void }) {
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [roll, setRoll] = useState('');
   const check = useRobotCheck();
   const { errors, busy, submit } = useForm(
     () => ({
-      ...(!email.trim() && { email: 'Enter your LGU email address.' }),
-      ...(!roll.trim() && { name: 'Enter your roll number.' }),
+      ...(!name.trim() && { name: 'Enter your name.' }),
+      ...(!email.trim() && { email: NO_EMAIL }),
       ...(!check.ticked && { robot: NOT_TICKED }),
     }),
     async () => {
       const proof = await check.take();
-      const { ticket, username } = await askForCode('signup', { username: roll, email, proof });
-      onSent({
-        purpose: 'signup',
-        ticket,
-        username: username ?? roll,
-        email: email.trim(),
-        time: Date.now(),
-      });
+      const { ticket } = await askForCode('signup', { name, email, proof });
+      onSent({ purpose: 'signup', ticket, name, email: email.trim(), time: Date.now() });
     },
   );
 
   return (
     <form className={classes.form} onSubmit={submit} noValidate>
       <Field
-        label="LGU email address"
-        description="We send a code to it. Ends in lgu.edu.pk"
-        icon={<IconMailFilled size={20} aria-hidden />}
-        type="email"
-        name="email"
-        autoComplete="email"
+        label="Name"
+        icon={<IconUserFilled size={20} aria-hidden />}
+        name="name"
+        autoComplete="name"
+        autoCapitalize="words"
         autoFocus
-        maxLength={200}
+        maxLength={60}
+        value={name}
+        error={errors.name}
+        onChange={(event) => setName(event.currentTarget.value)}
+      />
+      <EmailField
+        description="You log in with it. We send a code to it now. Ends in lgu.edu.pk"
         value={email}
         error={errors.email}
         onChange={(event) => setEmail(event.currentTarget.value)}
-      />
-      <Field
-        label="Roll number"
-        description="Your username, such as Fa-23/BSCS/085"
-        icon={<IconUserFilled size={20} aria-hidden />}
-        name="username"
-        autoComplete="username"
-        maxLength={60}
-        value={roll}
-        error={errors.name}
-        onChange={(event) => setRoll(event.currentTarget.value)}
       />
       <RobotCheck check={check} error={errors.robot} />
       <Problem text={errors.all} />
@@ -294,17 +305,17 @@ export function SignUpForm({ onSent }: { onSent: (code: SentCode) => void }) {
 }
 
 export function ForgotForm({ onSent }: { onSent: (code: SentCode) => void }) {
-  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const check = useRobotCheck();
   const { errors, busy, submit } = useForm(
     () => ({
-      ...(!name.trim() && { name: 'Enter your roll number or email address.' }),
+      ...(!email.trim() && { email: NO_EMAIL }),
       ...(!check.ticked && { robot: NOT_TICKED }),
     }),
     async () => {
       const proof = await check.take();
-      const { ticket } = await askForCode('reset', { username: name, proof });
-      onSent({ purpose: 'reset', ticket, username: name.trim(), time: Date.now() });
+      const { ticket } = await askForCode('reset', { email, proof });
+      onSent({ purpose: 'reset', ticket, email: email.trim(), time: Date.now() });
     },
   );
 
@@ -313,16 +324,11 @@ export function ForgotForm({ onSent }: { onSent: (code: SentCode) => void }) {
       <p className={classes.hint}>
         We send a code to your email address. With it, you can choose a new password.
       </p>
-      <Field
-        label="Roll number or email"
-        icon={<IconUserFilled size={20} aria-hidden />}
-        name="username"
-        autoComplete="username"
+      <EmailField
         autoFocus
-        maxLength={200}
-        value={name}
-        error={errors.name}
-        onChange={(event) => setName(event.currentTarget.value)}
+        value={email}
+        error={errors.email}
+        onChange={(event) => setEmail(event.currentTarget.value)}
       />
       <RobotCheck check={check} error={errors.robot} />
       <Problem text={errors.all} />
@@ -350,7 +356,7 @@ export function CodeForm({ sent, onSent, onDone }: {
   onSent: (code: SentCode) => void;
   onDone: () => void;
 }) {
-  const { purpose, ticket, username, email, time } = sent;
+  const { purpose, ticket, name, email, time } = sent;
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const wait = useWait(time);
@@ -369,7 +375,7 @@ export function CodeForm({ sent, onSent, onDone }: {
   const again = () =>
     run(async () => {
       const proof = await proveHuman();
-      const answer = await askForCode(purpose, { username, email, proof });
+      const answer = await askForCode(purpose, { name, email, proof });
       setCode('');
       onSent({ ...sent, ticket: answer.ticket, time: Date.now() });
     });
@@ -377,18 +383,15 @@ export function CodeForm({ sent, onSent, onDone }: {
   return (
     <form className={classes.form} onSubmit={submit} noValidate>
       <p className={classes.hint} role="status">
-        {email ? (
+        {purpose === 'signup' ? (
           <>We sent a code to <strong>{email}</strong>.</>
         ) : (
-          <>
-            If <strong className={classes.roll}>{username}</strong> has an account with an email
-            address, we sent a code to that address.
-          </>
+          <>If there is an account for <strong>{email}</strong>, we sent a code to this address.</>
         )}{' '}
         It is valid for 10 minutes. If you cannot find the email, look in the spam folder.
       </p>
-      {/* So that the browser saves the new password for the right name. */}
-      <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
+      {/* So that the browser saves the new password for the right account. */}
+      <input type="email" name="email" autoComplete="username" value={email} readOnly hidden />
       <Field
         label="Code from the email"
         icon={<IconKeyFilled size={20} aria-hidden />}

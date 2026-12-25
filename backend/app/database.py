@@ -39,6 +39,8 @@ def _open(path: Path) -> Iterator[sqlite3.Connection]:
     """One transaction, which is undone when an error happens inside it."""
     connection = sqlite3.connect(path, timeout=10, isolation_level=None)
     connection.row_factory = sqlite3.Row
+    # What is deleted must not stay in the unused parts of the file.
+    connection.execute("PRAGMA secure_delete = ON")
     try:
         connection.execute("BEGIN IMMEDIATE")
         yield connection

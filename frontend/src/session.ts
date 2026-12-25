@@ -1,8 +1,18 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-interface Session {
-  /** The username, or the name that was typed in when there are no accounts. */
+/** Who somebody is. Only the name is known when the server uses no accounts. */
+export interface Person {
+  id: number | null;
+  /** Several people can have the same name. */
+  name: string;
+  /** What the person logs in with. The first administrator may have none. */
+  email: string | null;
+  admin: boolean;
+}
+
+interface Session extends Omit<Person, 'name'> {
+  /** Null when nobody is logged in. */
   name: string | null;
   /** Administrators see the pages "Users" and "Activity". The server checks this as well. */
   admin: boolean;
@@ -19,19 +29,19 @@ interface Session {
   /** When the server ends this session in any case. */
   ends: number | null;
   /**
-   * Why the login page is shown again: the server ended the session, or nobody
-   * used the page. In the first case the images are still there after logging in.
+   * Why the login page is shown again: the server ended the session, nobody used the page,
+   * or the account was deleted. In the first case the images are still there after logging in.
    */
-  notice: 'expired' | 'idle' | null;
+  notice: 'expired' | 'idle' | 'deleted' | null;
 }
 
 const STORAGE = 'image-session';
+const NOBODY = { id: null, name: null, email: null, admin: false };
 
 export const useSession = create<Session>()(
   persist(
     (): Session => ({
-      name: null,
-      admin: false,
+      ...NOBODY,
       hasAccounts: true,
       hasEmails: true,
       idleMinutes: 60,
@@ -44,16 +54,16 @@ export const useSession = create<Session>()(
   ),
 );
 
-export function beginSession(name: string, admin: boolean) {
+export function beginSession({ id, name, email, admin }: Person) {
   const now = Date.now();
-  useSession.setState({ name, admin, used: now, reported: now, ends: null, notice: null });
+  useSession.setState({
+    id, name, email, admin, used: now, reported: now, ends: null, notice: null,
+  });
 }
 
-/** The server does not know this session anymore. */
-export function endSession() {
-  if (useSession.getState().name !== null) {
-    useSession.setState({ name: null, admin: false, notice: 'expired' });
-  }
+/** Back to the login page. By itself, the server ends sessions that are too old. */
+export function endSession(notice: Session['notice'] = 'expired') {
+  if (useSession.getState().name !== null) useSession.setState({ ...NOBODY, notice });
 }
 
 /** When this person is logged out without any further use, or null without accounts. */

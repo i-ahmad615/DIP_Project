@@ -15,7 +15,7 @@ import pytest
 from app import accounts as accounts_module
 from app import codes as codes_module
 from app import mail, main, passwords, robots
-from app.accounts import AccountError, Accounts, roll_number
+from app.accounts import AccountError, Accounts
 from app.codes import TRIES, Codes
 from app.database import LocalDatabase
 
@@ -23,7 +23,7 @@ from .test_accounts import (  # noqa: F401
     PASSWORD, accounts, add, blob_store, clock, fresh, server, server_copy, sign_in,
 )  # fmt: skip
 
-ROLL, EMAIL = "Fa-23/BSCS/001", "student1@lgu.edu.pk"
+NAME, EMAIL = "Sara Khan", "student1@lgu.edu.pk"
 
 
 class Mailbox:
@@ -63,13 +63,13 @@ def solve(client) -> dict:
     return {"puzzle": puzzle, "answers": answers}
 
 
-def sign_up(client, username=ROLL, email=EMAIL):
-    details = {"username": username, "email": email, "proof": solve(client)}
+def sign_up(client, email=EMAIL, name=NAME):
+    details = {"name": name, "email": email, "proof": solve(client)}
     return client.post("/api/signup", json=details)
 
 
-def forget(client, name):
-    return client.post("/api/reset", json={"username": name, "proof": solve(client)})
+def forget(client, email=EMAIL):
+    return client.post("/api/reset", json={"email": email, "proof": solve(client)})
 
 
 def confirm(client, path, ticket, code, password="secret 11"):
@@ -90,11 +90,11 @@ def wrong(code: str) -> str:
 
 
 def test_sign_up(server, mailbox):
-    asked = sign_up(server, " fa23 bscs 1 ", " Student1@LGU.edu.pk ")
-    assert asked.status_code == 202 and asked.json()["username"] == ROLL
+    asked = sign_up(server, " Student1@LGU.edu.pk ", "  Sara   Khan ")
+    assert asked.status_code == 202 and set(asked.json()) == {"ticket"}
     assert [to for to, _, _ in mailbox.emails] == [EMAIL]
     assert mailbox.code not in asked.text
-    assert sign_in(server, ROLL, "secret 11").status_code == 403
+    assert sign_in(server, EMAIL, "secret 11").status_code == 403
 
     ticket = asked.json()["ticket"]
     refused = confirm(server, "signup", ticket, wrong(mailbox.code))
@@ -105,34 +105,25 @@ def test_sign_up(server, mailbox):
     joined = confirm(server, "signup", ticket, f" {mailbox.code[:3]} {mailbox.code[3:]} ")
     assert joined.status_code == 201
     user = joined.json()
-    assert (user["username"], user["email"], user["admin"]) == (ROLL, EMAIL, False)
+    assert (user["name"], user["email"], user["admin"]) == (NAME, EMAIL, False)
     assert server.post("/api/samples/coins").status_code == 201
     assert server.get("/api/users").status_code == 403
 
 
-@pytest.mark.parametrize("name", [ROLL, "fa-2023/bscs/1", "FA23-BSCS-001", " STUDENT1@lgu.edu.pk"])
-def test_log_in_with_roll_number_or_email(server, mailbox, name):
+def test_log_in_with_the_email_address_only(server, mailbox):
     join(server, mailbox)
-    assert sign_in(server, name, "secret 11").json()["username"] == ROLL
-    assert sign_in(server, name, "secret 22").status_code == 403
+    for email in EMAIL, " STUDENT1@lgu.edu.pk":
+        assert sign_in(server, email, "secret 11").json()["name"] == NAME
+        assert sign_in(server, email, "secret 22").status_code == 403
+    details = {"email": NAME, "password": "secret 11"}
+    assert server.post("/api/session", json=details).status_code == 403
 
 
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        ("Fa-23/BSCS/085", "Fa-23/BSCS/085"),
-        ("sp-2024-bsse-7", "Sp-24/BSSE/007"),
-        ("FA20BSCS1234", "Fa-20/BSCS/1234"),
-        ("Fa-23/BS-DS/085", "Fa-23/BS-DS/085"),
-        ("fa_23_bscs_085", "Fa-23/BSCS/085"),
-        ("admin", None),
-        ("Fa-23/085", None),
-        ("Fa-23/BSCS/", None),
-        ("Fa-23/BSCS/085 x", None),
-    ],
-)
-def test_roll_numbers(text, expected):
-    assert roll_number(text) == expected
+def test_several_people_can_have_the_same_name(server, mailbox):
+    first = join(server, mailbox).json()
+    second = join(server, mailbox, email="student2@lgu.edu.pk").json()
+    assert first["name"] == second["name"] and first["id"] != second["id"]
+    assert sign_in(server, EMAIL, "secret 11").json()["id"] == first["id"]
 
 
 @pytest.mark.parametrize(
@@ -155,7 +146,8 @@ def test_addresses_of_departments_are_fine(server, mailbox):
 
 
 def test_mistakes_are_found_before_the_email(server, mailbox):
-    assert "Fa-23/BSCS/085" in sign_up(server, username="student").json()["detail"]
+    for name in "", "x", "Sara <sara@lgu.edu.pk>":
+        assert "A name has 2 to 60" in sign_up(server, name=name).json()["detail"]
     assert mailbox.emails == []
 
 
@@ -167,41 +159,29 @@ def test_short_passwords_do_not_use_up_the_tries(server, mailbox):
     assert confirm(server, "signup", ticket, mailbox.code).status_code == 201
 
 
-@pytest.mark.parametrize(
-    "details, name",
-    [
-        ({"email": "other@lgu.edu.pk"}, "This roll number"),
-        ({"username": "Fa-23/BSCS/002"}, "You already have"),
-        ({"username": "FA2023-bscs-1", "email": "other@lgu.edu.pk"}, "This roll number"),
-        ({"username": "Fa-23/BSCS/085", "email": "other@lgu.edu.pk"}, "This roll number"),
-    ],
-)
-def test_only_the_email_tells_about_an_account(server, mailbox, details, name):
-    sign_in(server)
-    add(server, "fa23-bscs-085")
+def test_only_the_email_tells_about_an_account(server, mailbox):
     join(server, mailbox)
-    asked = sign_up(server, **details)
+    asked = sign_up(server, name="Somebody else")
     # The same answer as for everybody else, but there is no code in the email.
-    assert asked.status_code == 202 and set(asked.json()) == {"ticket", "username"}
+    assert asked.status_code == 202 and set(asked.json()) == {"ticket"}
     to, subject, text = mailbox.emails[-1]
-    assert to == details.get("email", EMAIL) and subject.startswith(name)
+    assert to == EMAIL and subject == "You already have an account"
     assert not re.search(r"\b\d{6}\b", subject + text)
-    # Only the owner learns more about the account.
-    assert (EMAIL in text) is False and ("Its username is" in text) is (to == EMAIL)
+    assert NAME not in text
 
 
-def test_two_people_with_the_same_roll_number(server, mailbox):
+def test_the_same_address_cannot_sign_up_twice(server, mailbox):
     first = sign_up(server).json()["ticket"]
     first_code = mailbox.code
-    second = sign_up(server, email="other@lgu.edu.pk").json()["ticket"]
+    second = sign_up(server, name="Somebody else").json()["ticket"]
     assert confirm(server, "signup", second, mailbox.code).status_code == 201
     assert confirm(server, "signup", first, first_code).status_code == 409
 
 
 def test_a_code_works_again_when_the_password_was_refused(server, mailbox):
     ticket = sign_up(server).json()["ticket"]
-    refused = confirm(server, "signup", ticket, mailbox.code, "fa23bscs001")
-    assert refused.status_code == 422 and "username" in refused.json()["detail"]
+    refused = confirm(server, "signup", ticket, mailbox.code, "sarakhan")
+    assert refused.status_code == 422 and "name or email" in refused.json()["detail"]
     assert confirm(server, "signup", ticket, mailbox.code).status_code == 201
     server.cookies.clear()
     assert "used already" in confirm(server, "signup", ticket, mailbox.code).json()["detail"]
@@ -211,7 +191,7 @@ def test_a_code_works_again_when_the_password_was_refused(server, mailbox):
 
 
 def test_emails_need_a_solved_puzzle(server, mailbox):
-    person = {"username": ROLL, "email": EMAIL}
+    person = {"name": NAME, "email": EMAIL}
     solved = solve(server)
     wrong_answers = [
         {},
@@ -235,7 +215,7 @@ def test_emails_need_a_solved_puzzle(server, mailbox):
 def test_solved_puzzles_expire(server, mailbox, clock):  # noqa: F811
     proof = solve(server)
     clock(robots.LIFETIME + 1)
-    details = {"username": ROLL, "email": EMAIL, "proof": proof}
+    details = {"name": NAME, "email": EMAIL, "proof": proof}
     assert server.post("/api/signup", json=details).status_code == 422
 
 
@@ -259,7 +239,7 @@ def test_codes_expire(server, mailbox, monkeypatch):
 
 def test_changed_tickets_are_refused(server, mailbox):
     content, _, signature = sign_up(server).json()["ticket"].partition(".")
-    other, _, _ = sign_up(server, "Fa-23/BSCS/002", "x@lgu.edu.pk").json()["ticket"].partition(".")
+    other, _, _ = sign_up(server, "x@lgu.edu.pk").json()["ticket"].partition(".")
     first_code = re.search(r"\d{6}", mailbox.emails[0][1])[0]
     deep = base64.urlsafe_b64encode(b"[" * 1400).decode()
     made_up = "", ".", "abc", "é.ü", "W10=.00", "e30=.00", f"{other}.{signature}", f"{deep}.0.0"
@@ -280,40 +260,37 @@ def test_nobody_can_fill_a_mailbox(server, mailbox):
         assert sign_up(server).status_code == 202
     assert sign_up(server).status_code == 429
     assert len(mailbox.emails) == 3
-    assert sign_up(server, "Fa-23/BSCS/002", "other@lgu.edu.pk").status_code == 202
+    assert sign_up(server, "other@lgu.edu.pk").status_code == 202
 
 
 # Forgotten passwords
 
 
-@pytest.mark.parametrize("name", [ROLL, "fa23bscs1", EMAIL])
-def test_a_new_password_by_email(server, accounts, mailbox, name):
+def test_a_new_password_by_email(server, accounts, mailbox):
     join(server, mailbox)
     old = server.cookies["session"]
     server.cookies.clear()
-    asked = forget(server, name)
+    asked = forget(server, " Student1@LGU.edu.pk")
     assert asked.status_code == 202 and mailbox.emails[-1][0] == EMAIL
     assert EMAIL not in asked.text
     ticket, code = asked.json()["ticket"], mailbox.code
     assert confirm(server, "reset", ticket, wrong(code), "secret 22").status_code == 422
     assert confirm(server, "reset", ticket, code, "short").status_code == 422
-    assert confirm(server, "reset", ticket, code, "secret 22").json()["username"] == ROLL
+    assert confirm(server, "reset", ticket, code, "secret 22").json()["name"] == NAME
     assert server.post("/api/samples/coins").status_code == 201
 
     assert accounts.user_of(old) is None
-    assert sign_in(server, ROLL, "secret 11").status_code == 403
-    assert sign_in(server, ROLL, "secret 22").status_code == 200
+    assert sign_in(server, EMAIL, "secret 11").status_code == 403
+    assert sign_in(server, EMAIL, "secret 22").status_code == 200
     again = confirm(server, "reset", ticket, code, "secret 33")
     assert again.status_code == 422 and "used already" in again.json()["detail"]
 
 
 def test_nobody_learns_who_has_an_account(server, mailbox, fresh):  # noqa: F811
     join(server, mailbox)
-    sign_in(server)
-    add(server, "teacher")
     server.cookies.clear()
-    names = ROLL, "teacher", "nobody", "Fa-23/BSCS/999", "x@lgu.edu.pk", "", "\u0000"
-    answers = [[forget(server, name) for _ in range(4)] for name in names]
+    emails = EMAIL, "nobody@lgu.edu.pk", "x@lgu.edu.pk"
+    answers = [[forget(server, email) for _ in range(4)] for email in emails]
     for tries in answers:
         assert [answer.status_code for answer in tries] == [202, 202, 202, 429]
         assert set(tries[0].json()) == {"ticket"}
@@ -322,9 +299,13 @@ def test_nobody_learns_who_has_an_account(server, mailbox, fresh):  # noqa: F811
     assert [to for to, *_ in mailbox.emails] == [EMAIL] * 3
     refused = confirm(server, "reset", answers[2][0].json()["ticket"], "123456")
     assert "not correct" in refused.json()["detail"]
+    # What is not an address of the university cannot have an account, so that is no secret.
+    for typed in "admin", "x@gmail.com", "", "\u0000", NAME:
+        refused = forget(server, typed)
+        assert refused.status_code == 422 and "ends in lgu.edu.pk" in refused.json()["detail"]
     # Administrators can see why somebody did not get an email.
     notes = [entry["detail"] for entry in fresh.page(1, 100, "signups")["entries"]]
-    assert "The account has no email address" in notes and "There is no such account" in notes
+    assert notes.count("There is no such account") == 6
 
 
 # Sending
@@ -341,7 +322,7 @@ def test_without_a_mail_account(server, monkeypatch):
 def test_without_accounts_nobody_signs_up(client, mailbox, monkeypatch):
     monkeypatch.setattr(main, "accounts", None)
     assert sign_up(client).status_code == 404
-    assert forget(client, ROLL).status_code == 404
+    assert forget(client).status_code == 404
 
 
 class FakeGmail:
@@ -381,13 +362,14 @@ def test_the_email(server, monkeypatch, caplog):
     assert confirm(server, "signup", ticket, code).status_code == 201
 
     monkeypatch.setattr(FakeGmail, "error", smtplib.SMTPRecipientsRefused({"b@lgu.edu.pk": (5, b"")}))
-    failed = sign_up(server, "Fa-23/BSCS/002", "b@lgu.edu.pk")
+    failed = sign_up(server, "b@lgu.edu.pk")
     assert failed.status_code == 503 and "could not be sent" in failed.json()["detail"]
     assert "SMTPRecipientsRefused" in caplog.text and "b@lgu" not in caplog.text
 
 
 # The file with the accounts
 
+# What the first version wrote. The column "email" was added to it later.
 OLD_TABLES = """
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, lookup TEXT NOT NULL UNIQUE,
@@ -395,33 +377,61 @@ CREATE TABLE users (
 );
 CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
+EMAILS = """
+ALTER TABLE users ADD COLUMN email TEXT;
+CREATE UNIQUE INDEX users_email ON users (email);
+PRAGMA user_version = 1;
+"""
 
 
-def test_files_of_the_last_version_can_still_be_used(tmp_path):
+@pytest.mark.parametrize("emails", [False, True])
+def test_files_of_older_versions_can_still_be_used(tmp_path, emails):
     path = tmp_path / "accounts.db"
     connection = sqlite3.connect(path)
-    connection.executescript(OLD_TABLES)
-    insert = (
-        "INSERT INTO users (username, lookup, password, admin, created) VALUES (?, ?, ?, ?, ?)"
-    )
-    for name, admin in ("admin", 1), ("teacher", 0):
-        hashed = passwords.make_hash(f"{name} secret")
-        connection.execute(insert, [name, name, hashed, admin, "2026-12-25T00:00:00Z"])
-    first = passwords.make_hash(PASSWORD)
+    connection.executescript(OLD_TABLES + (EMAILS if emails else ""))
+    old = [("admin", 1, None), ("teacher", 1, None), ("Fa-23/BSCS/001", 0, EMAIL), ("gone", 0, None)]
+    for name, admin, email in old:
+        row = [name, name.casefold(), passwords.make_hash(f"{name} secret"), admin, "2026-12-25T00:00:00Z"]
+        connection.execute(f"INSERT INTO users VALUES (NULL, ?, ?, ?, ?, ?{', ?' if emails else ''})", row + [email] * emails)
+    connection.execute("DELETE FROM users WHERE username = 'gone'")
     connection.execute("INSERT INTO settings VALUES ('key', ?)", ["ab" * 32])
+    first = passwords.make_hash(PASSWORD)
     connection.execute("INSERT INTO settings VALUES ('first_password', ?)", [first])
+    connection.execute("INSERT INTO settings VALUES ('saves', '123.5 1766620800')")
     connection.commit()
+    before = connection.execute("SELECT id, username, password, admin, created FROM users").fetchall()
+    connection.close()
 
     accounts = Accounts(LocalDatabase(path), PASSWORD)
     assert accounts.key() == "ab" * 32
+    connection = sqlite3.connect(path)
+    after = connection.execute("SELECT id, name, password, admin, created FROM users").fetchall()
+    assert after == before
+    settings = dict(connection.execute("SELECT name, value FROM settings"))
+    assert settings["saves"] == "123.5 1766620800" and settings["first_admin"] == "1"
+    tables = connection.execute("SELECT name FROM sqlite_master ORDER BY name").fetchall()
+    assert not {"old_users", "users_email"} & {name for (name,) in tables}
+    assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
     admin = accounts.sign_in("admin", "admin secret")
-    assert admin.admin and accounts.sign_in("admin", PASSWORD) is None
-    assert accounts.join(ROLL, EMAIL, "secret 11").email == EMAIL
-    # The last version can go on with the file as well.
-    connection.execute(insert, ["late", "late", first, 0, "2026-12-25T00:00:00Z"])
-    connection.commit()
-    names = [(user.username, user.email) for user in accounts.all(admin)]
-    assert names == [("admin", None), (ROLL, EMAIL), ("late", None), ("teacher", None)]
+    assert admin.id == 1 and admin.admin and accounts.sign_in("admin", PASSWORD) is None
+    # Others need an email address now. Administrators can add it.
+    assert accounts.sign_in("teacher", "teacher secret") is None
+    accounts.update(admin, 2, email="teacher@lgu.edu.pk")
+    assert accounts.sign_in("teacher@lgu.edu.pk", "teacher secret").admin
+    if emails:
+        assert accounts.sign_in(EMAIL, "Fa-23/BSCS/001 secret").id == 3
+    # The number of a deleted account is not used again.
+    assert accounts.join(NAME, "new@lgu.edu.pk", "secret 11").id == 5
+
+
+def test_sessions_of_the_last_version_go_on(accounts):  # noqa: F811
+    admin = accounts.sign_in("admin", PASSWORD)
+    content = accounts.new_token(admin).rpartition(".")[0]
+    # The last part was half as long.
+    content = content[:-16]
+    token = f"{content}.{accounts_module._sign(accounts.key(), content)}"
+    assert accounts.user_of(token) == admin
 
 
 def test_the_saves_of_a_month_are_enough(tmp_path, monkeypatch):
@@ -450,7 +460,7 @@ def test_strangers_cannot_cause_saves(blob_store, client, mailbox, monkeypatch):
     version, calls = blob_store.version, len(blob_store.calls)
     ticket = sign_up(client).json()["ticket"]
     confirm(client, "signup", ticket, wrong(mailbox.code))
-    sign_up(client, "Fa-23/BSCS/002", "other@lgu.edu.pk")
+    sign_up(client, "other@lgu.edu.pk")
     assert blob_store.version == version and len(blob_store.calls) == calls
     assert confirm(client, "signup", ticket, mailbox.code).status_code == 422
     assert confirm(client, "signup", ticket, re.search(r"\d{6}", mailbox.emails[0][1])[0]).is_success
@@ -472,7 +482,7 @@ def test_a_whole_class_signs_up_at_once(blob_store, monkeypatch):  # noqa: F811
 
     def student(number):
         people = copies[number % 3]
-        user = people.join(f"Fa-23/BSCS/{number:03}", f"s{number}@lgu.edu.pk", "secret 11")
+        user = people.join(NAME, f"s{number}@lgu.edu.pk", "secret 11")
         token = people.new_token(user)
         return [other.user_of(token) == user for other in copies]
 

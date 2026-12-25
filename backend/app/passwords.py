@@ -46,12 +46,12 @@ def problem_with(password: str, names: tuple[str, ...] = ()) -> str | None:
         return f"A password can have up to {LONGEST} characters."
     if is_common(password):
         return "A password like this is easy to guess. Choose another one."
-    # Such as Fa-23/BSCS/085, fa23bscs085, or the part of the email address before the @.
+    # Such as "Sara Khan", "sarakhan", or the part of the email address before the @.
     plain = _only_letters_and_digits(password)
     for name in names:
         for part in name, name.partition("@")[0]:
             if len(part) > 2 and _only_letters_and_digits(part) == plain:
-                return "A password must not be the username or email address. Choose another one."
+                return "A password must not be the name or email address. Choose another one."
     return None
 
 

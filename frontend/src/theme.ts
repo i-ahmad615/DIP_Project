@@ -6,10 +6,16 @@ const accent: MantineColorsTuple = [
   '#209556', '#00863f', '#007a3d', '#006331', '#004d26',
 ];
 
+/** The last three are darker than the defaults, so that white text on them is easy to read. */
+const red: MantineColorsTuple = [
+  '#fff5f5', '#ffe3e3', '#ffc9c9', '#ffa8a8', '#ff8787',
+  '#ff6b6b', '#fa5252', '#c22a24', '#ae211b', '#a81f18',
+];
+
 export const theme = createTheme({
   primaryColor: 'accent',
   primaryShade: 7,
-  colors: { accent },
+  colors: { accent, red },
   fontFamily: "'Source Sans 3 Variable', 'Segoe UI', system-ui, sans-serif",
   fontSizes: { xs: '13px', sm: '15px', md: '16px', lg: '18px', xl: '21px' },
   headings: { fontFamily: 'inherit', fontWeight: '600' },

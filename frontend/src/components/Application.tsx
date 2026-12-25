@@ -11,6 +11,7 @@ import { HistogramPanel } from './HistogramPanel';
 import { HistoryStrip } from './HistoryStrip';
 import { ImageNeeded } from './ImageNeeded';
 import { InfoPanel } from './InfoPanel';
+import { ProfileView } from './ProfileView';
 import { SessionTimer } from './SessionTimer';
 import { SettingsPanel } from './SettingsPanel';
 import { TechniqueNav } from './TechniqueNav';
@@ -42,9 +43,13 @@ function Workspace({ entry }: { entry: Entry }) {
 function View({ entry }: { entry: Entry | null }) {
   const view = useStore((state) => state.view);
   const admin = useSession((state) => state.admin);
+  const hasAccounts = useSession((state) => state.hasAccounts);
   if (view === 'users' && admin) return <main className={`${classes.page} glass`}><UsersView /></main>;
   if (view === 'activity' && admin) {
     return <main className={`${classes.page} glass`}><ActivityView /></main>;
+  }
+  if (view === 'profile' && hasAccounts) {
+    return <main className={`${classes.page} glass`}><ProfileView /></main>;
   }
   if (view === 'about') return <main className={`${classes.page} glass`}><AboutView /></main>;
   if (!entry) {

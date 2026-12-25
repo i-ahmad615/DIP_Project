@@ -21,7 +21,7 @@ const TITLES: Record<Step, string> = {
 
 /** The code is valid for ten minutes. */
 const LIFETIME = 10 * 60 * 1000;
-const STORAGE = 'image-code';
+const STORAGE = 'sent-code';
 
 /**
  * Phones often load the page again after somebody looked at the email in another app.

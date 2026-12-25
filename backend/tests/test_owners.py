@@ -11,6 +11,7 @@ from app.accounts import Accounts
 from app.database import LocalDatabase
 
 from .conftest import png
+from .test_accounts import address
 
 PASSWORD = "secret 11"
 
@@ -22,13 +23,13 @@ def accounts(client, tmp_path, monkeypatch) -> Accounts:
     monkeypatch.setattr(main, "activity", None)
     admin = accounts.sign_in("admin", PASSWORD)
     for name in "anna", "ben":
-        accounts.add(admin, name, PASSWORD, False)
+        accounts.add(admin, name, address(name), PASSWORD, False)
     return accounts
 
 
 def enter(name) -> TestClient:
     browser = TestClient(main.app)
-    details = {"username": name, "password": PASSWORD}
+    details = {"email": address(name), "password": PASSWORD}
     assert browser.post("/api/session", json=details).status_code == 200
     return browser
 
@@ -54,6 +55,15 @@ def ask(browser, path, **request):
 def restore(browser, *steps, files=()):
     form = {"history": json.dumps({"steps": steps})}
     return browser.post("/api/restore", data=form, files=[("files", file) for file in files])
+
+
+def test_deleting_an_account_deletes_its_images(anna, ben, color):
+    hers, his = [upload(anna, color) for _ in range(3)], upload(ben, color)
+    before = len(main.store._images)
+    assert anna.post("/api/account/delete", json={"password": PASSWORD}).status_code == 204
+    left = [image_id for _, image_id in main.store._images]
+    assert len(left) == before - 3 and not set(hers) & set(left)
+    assert ben.get(f"/api/images/{his}/view").status_code == 200
 
 
 def test_images_of_others_do_not_exist(anna, ben, color):

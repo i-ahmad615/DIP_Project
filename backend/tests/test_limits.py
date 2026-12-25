@@ -248,7 +248,7 @@ def test_everybody_has_a_share_of_the_computing_time(server, monkeypatch):  # no
     refused = server.post("/api/samples/coins")
     assert "computing time" in refused.json()["detail"]
     # Somebody else can go on.
-    student = {"username": "student", "password": "secret 11", "admin": False}
+    student = {"name": "student", "email": "student@lgu.edu.pk", "password": "secret 11"}
     assert server.post("/api/users", json=student).json()["id"] != admin["id"]
     sign_in(server, "student", "secret 11")
     assert server.post("/api/samples/coins").status_code == 201
@@ -262,4 +262,4 @@ def test_names_of_limits_differ():
         for value in (found if isinstance(found, tuple) else (found,))
         if isinstance(value, limits.Limit)
     ]
-    assert len(names) == len(set(names)) == 15
+    assert len(names) == len(set(names)) == 16

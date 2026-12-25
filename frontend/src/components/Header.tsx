@@ -1,5 +1,5 @@
 import { Button, Menu } from '@mantine/core';
-import { IconChevronDown, IconLogout } from '@tabler/icons-react';
+import { IconChevronDown, IconLogout, IconUserCircle } from '@tabler/icons-react';
 import crest from '../assets/crest.webp';
 import { leave } from '../leave';
 import { PROJECT } from '../project';
@@ -21,11 +21,14 @@ const ADMIN_VIEWS: typeof VIEWS = [
   { value: 'activity', label: 'Activity' },
 ];
 
+/** What people can do with their own account, behind their name. */
 function UserMenu() {
-  const name = useSession((state) => state.name);
+  const { name, email, hasAccounts } = useSession();
+  const view = useStore((state) => state.view);
+  const setView = useStore((state) => state.setView);
 
   return (
-    <Menu position="bottom-end" shadow="md" width={250}>
+    <Menu position="bottom-end" shadow="md" width={270}>
       <Menu.Target>
         <Button
           variant="subtle"
@@ -38,7 +41,17 @@ function UserMenu() {
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
-        <Menu.Item leftSection={<IconLogout size={16} />} onClick={() => void leave()}>
+        {hasAccounts && (
+          <Menu.Item
+            leftSection={<IconUserCircle size={18} />}
+            aria-current={view === 'profile' ? 'page' : undefined}
+            onClick={() => setView('profile')}
+          >
+            My profile
+            {email && <span className={`${classes.note} truncate`}>{email}</span>}
+          </Menu.Item>
+        )}
+        <Menu.Item leftSection={<IconLogout size={18} />} onClick={() => void leave()}>
           Log out
           <span className={classes.note}>Deletes your images and history</span>
         </Menu.Item>
@@ -79,7 +92,7 @@ export function Header({ entry }: { entry: Entry | null }) {
         ))}
       </nav>
       <div className={classes.actions}>
-        {entry && !isPage(view) && <UploadButton variant="default" />}
+        {entry && !isPage(view) && <UploadButton variant="default" brief />}
         {entry && view === 'workspace' && <SaveButton entry={entry} />}
         <UserMenu />
       </div>

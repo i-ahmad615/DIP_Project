@@ -45,7 +45,7 @@ def _sign(key: str, purpose: str, content: str, code: str) -> str:
 
 
 def _seal(key: str, ticket: str) -> str:
-    return hmac.new(bytes.fromhex(key), f"seal {ticket}".encode(errors="replace"), "sha256").hexdigest()
+    return hmac.new(bytes.fromhex(key), f"ticket {ticket}".encode(errors="replace"), "sha256").hexdigest()
 
 
 class Codes:
@@ -68,7 +68,7 @@ class Codes:
         """
         if not mail.is_set_up():
             raise AccountError("This server cannot send emails. Contact the admin.", 503)
-        person = purpose, details["name"]
+        person = purpose, details["email"]
         if not all(limit.take(person) for limit in self._asked):
             raise AccountError("You asked for several codes already. Try again later.", 429)
         if not all(limit.take(address) for limit in self._from_address):
@@ -99,24 +99,17 @@ class Codes:
             f"If you did not ask for it, ignore this email. {warning}\n",
         )
 
-    def explain_taken(self, email: str, roll: str, is_owner: bool) -> None:
+    def explain_taken(self, email: str) -> None:
         """Instead of a code. Only the owner of the address learns that there is an account."""
-        if is_owner:
-            subject = "You already have an account"
-            text = (
-                f"There is already an account with your email address. Its username is {roll}.\n\n"
-                "Log in with it. If you do not know the password, choose “Forgot password?” on "
-                "the login page."
-            )
-        else:
-            subject = "This roll number already has an account"
-            text = (
-                f"There is already an account with the roll number {roll}, but not with "
-                "your email address.\n\nCheck the roll number. If it is yours, contact the admin with "
-                "the link on the login page."
-            )
-        ending = "If you did not try to sign up, ignore this email."
-        self._send(email, subject, f"{SYSTEM}\n\n{text}\n\n{ending}\n")
+        self._send(
+            email,
+            "You already have an account",
+            f"{SYSTEM}\n\n"
+            "There is already an account with your email address.\n\n"
+            "Log in with this address. If you do not know the password, choose “Forgot "
+            "password?” on the login page.\n\n"
+            "If you did not try to sign up, ignore this email.\n",
+        )
 
     @contextmanager
     def using(self, key: str, purpose: str, ticket: str, code: str) -> Iterator[dict]:

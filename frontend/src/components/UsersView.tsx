@@ -5,7 +5,7 @@ import { addUser, changeUser, deleteUser, listUsers } from '../api/client';
 import type { User } from '../api/types';
 import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
 import { useSession } from '../session';
-import { showError } from '../store';
+import { showError, useStore } from '../store';
 import classes from './UsersView.module.css';
 import { Window } from './Window';
 import frame from './Window.module.css';
@@ -18,17 +18,31 @@ const ROLES = [
 const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 const textOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
+type AddField = 'name' | 'email' | 'password';
+
+/** Which field the server means. */
+function fieldOf(text: string): AddField {
+  if (/^a password/i.test(text)) return 'password';
+  return /email/i.test(text) ? 'email' : 'name';
+}
+
 function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
-  const [username, setUsername] = useState('');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [admin, setAdmin] = useState(false);
-  const [error, setError] = useState<{ field: 'username' | 'password'; text: string } | null>(null);
+  const [error, setError] = useState<{ field: AddField; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const errorOf = (field: AddField) => error?.field === field && error.text;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!username.trim()) {
-      setError({ field: 'username', text: 'Enter a username.' });
+    if (!name.trim()) {
+      setError({ field: 'name', text: 'Enter a name.' });
+      return;
+    }
+    if (!email.trim()) {
+      setError({ field: 'email', text: 'Enter an LGU email address.' });
       return;
     }
     if (password.length < MIN_PASSWORD) {
@@ -38,13 +52,14 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
     setBusy(true);
     setError(null);
     try {
-      onAdded(await addUser({ username, password, admin }));
-      setUsername('');
+      onAdded(await addUser({ name, email, password, admin }));
+      setName('');
+      setEmail('');
       setPassword('');
       setAdmin(false);
     } catch (reason) {
       const text = textOf(reason);
-      setError({ field: /^a password/i.test(text) ? 'password' : 'username', text });
+      setError({ field: fieldOf(text), text });
     }
     setBusy(false);
   }
@@ -52,29 +67,83 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
   return (
     <form className={classes.form} onSubmit={(event) => void submit(event)} noValidate>
       <TextInput
-        label="Username"
-        description="For example, a roll number"
+        label="Name"
+        description="Several users can have the same one"
         autoComplete="off"
-        maxLength={40}
-        value={username}
-        error={error?.field === 'username' && error.text}
-        onChange={(event) => setUsername(event.currentTarget.value)}
+        maxLength={60}
+        value={name}
+        error={errorOf('name')}
+        onChange={(event) => setName(event.currentTarget.value)}
+      />
+      <TextInput
+        label="LGU email address"
+        description="To log in. Ends in lgu.edu.pk"
+        type="email"
+        autoComplete="off"
+        maxLength={200}
+        value={email}
+        error={errorOf('email')}
+        onChange={(event) => setEmail(event.currentTarget.value)}
       />
       <PasswordInput
         label="Password"
         description={PASSWORD_RULE}
         autoComplete="new-password"
         value={password}
-        error={error?.field === 'password' && error.text}
+        error={errorOf('password')}
         onChange={(event) => setPassword(event.currentTarget.value)}
       />
-      <Checkbox
-        className={classes.admin}
-        label="Administrator"
-        checked={admin}
-        onChange={(event) => setAdmin(event.currentTarget.checked)}
+      <div className={classes.finish}>
+        <Checkbox
+          label="Administrator"
+          checked={admin}
+          onChange={(event) => setAdmin(event.currentTarget.checked)}
+        />
+        <Button type="submit" loading={busy}>Add user</Button>
+      </div>
+    </form>
+  );
+}
+
+/** For accounts from before everybody needed an address. */
+function AddEmail({ user, onAdded, onClose }: {
+  user: User;
+  onAdded: (user: User) => void;
+  onClose: () => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      onAdded(await changeUser(user.id, { email }));
+      onClose();
+    } catch (reason) {
+      setError(textOf(reason));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void submit(event)} noValidate>
+      <TextInput
+        label="LGU email address"
+        description="From now on, it is needed to log in. Ends in lgu.edu.pk"
+        type="email"
+        autoComplete="off"
+        data-autofocus
+        maxLength={200}
+        value={email}
+        error={error}
+        onChange={(event) => setEmail(event.currentTarget.value)}
       />
-      <Button type="submit" className={classes.submit} loading={busy}>Add user</Button>
+      <div className={frame.buttons}>
+        <Button variant="default" onClick={onClose}>Cancel</Button>
+        <Button type="submit" loading={busy}>Save address</Button>
+      </div>
     </form>
   );
 }
@@ -93,7 +162,7 @@ function NewPassword({ user, onClose }: { user: User; onClose: () => void }) {
     setBusy(true);
     try {
       await changeUser(user.id, { password });
-      notifications.show({ message: `${user.username} has a new password.` });
+      notifications.show({ message: `${user.name} has a new password.` });
       onClose();
     } catch (reason) {
       setError(textOf(reason));
@@ -141,7 +210,7 @@ function DeleteUser({ user, onDeleted, onClose }: {
   return (
     <>
       <p className={frame.text}>
-        {user.username} can no longer log in. This cannot be undone
+        {user.name}{user.email && ` (${user.email})`} can no longer log in. This cannot be undone
         {user.email && ', but the same person can sign up again'}.
       </p>
       <div className={frame.buttons}>
@@ -152,13 +221,24 @@ function DeleteUser({ user, onDeleted, onClose }: {
   );
 }
 
+interface Dialog {
+  kind: 'password' | 'email' | 'delete';
+  user: User;
+}
+
+const TITLES: Record<Dialog['kind'], (name: string) => string> = {
+  password: (name) => `New password for ${name}`,
+  email: (name) => `Email address of ${name}`,
+  delete: (name) => `Delete ${name}?`,
+};
+
 /** Where administrators add users and decide who else is an administrator. */
 export function UsersView() {
-  const me = useSession((state) => state.name);
-  const hasEmails = useSession((state) => state.hasEmails);
+  const { id: me, hasEmails } = useSession();
+  const setView = useStore((state) => state.setView);
   const [users, setUsers] = useState<User[] | null>(null);
   const [problem, setProblem] = useState('');
-  const [dialog, setDialog] = useState<{ kind: 'password' | 'delete'; user: User } | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
 
   async function load() {
     setProblem('');
@@ -170,9 +250,10 @@ export function UsersView() {
   }
   useEffect(() => void load(), []);
 
+  const show = (changed: User) =>
+    setUsers((list) => list?.map((item) => (item.id === changed.id ? changed : item)) ?? null);
+
   async function changeRole(user: User, admin: boolean) {
-    const show = (changed: User) =>
-      setUsers((list) => list?.map((item) => (item.id === user.id ? changed : item)) ?? null);
     show({ ...user, admin });
     try {
       show(await changeUser(user.id, { admin }));
@@ -210,7 +291,7 @@ export function UsersView() {
           <table className={classes.table}>
             <thead>
               <tr>
-                <th scope="col">Username</th>
+                <th scope="col">Name and email</th>
                 <th scope="col">Role</th>
                 <th scope="col">Added</th>
                 <th scope="col"><span className={classes.hidden}>Password and deletion</span></th>
@@ -218,13 +299,14 @@ export function UsersView() {
             </thead>
             <tbody>
               {users.map((user) => {
-                const isMe = user.username === me;
+                const isMe = user.id === me;
+                const who = user.email ?? user.name;
                 return (
                   <tr key={user.id}>
                     <th scope="row">
-                      {user.username}
+                      {user.name}
                       {isMe && <span className="muted"> (you)</span>}
-                      {user.email && <span className={classes.email}>{user.email}</span>}
+                      <span className={classes.email}>{user.email ?? 'No email address'}</span>
                     </th>
                     <td>
                       {isMe ? (
@@ -232,7 +314,7 @@ export function UsersView() {
                       ) : (
                         <Select
                           size="sm"
-                          aria-label={`Role of ${user.username}`}
+                          aria-label={`Role of ${who}`}
                           data={ROLES}
                           value={user.admin ? 'admin' : 'user'}
                           allowDeselect={false}
@@ -242,24 +324,40 @@ export function UsersView() {
                     </td>
                     <td className={classes.date}>{day.format(new Date(user.created))}</td>
                     <td className={classes.actions}>
-                      <Button
-                        size="sm"
-                        variant="subtle"
-                        aria-label={`Set password for ${user.username}`}
-                        onClick={() => setDialog({ kind: 'password', user })}
-                      >
-                        Set password
-                      </Button>
-                      {!isMe && (
+                      {!user.email && (
                         <Button
                           size="sm"
                           variant="subtle"
-                          color="red"
-                          aria-label={`Delete ${user.username}`}
-                          onClick={() => setDialog({ kind: 'delete', user })}
+                          aria-label={`Add email for ${who}`}
+                          onClick={() => setDialog({ kind: 'email', user })}
                         >
-                          Delete
+                          Add email
                         </Button>
+                      )}
+                      {isMe ? (
+                        <Button size="sm" variant="subtle" onClick={() => setView('profile')}>
+                          My profile
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="subtle"
+                            aria-label={`Set password for ${who}`}
+                            onClick={() => setDialog({ kind: 'password', user })}
+                          >
+                            Set password
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="subtle"
+                            color="red"
+                            aria-label={`Delete ${who}`}
+                            onClick={() => setDialog({ kind: 'delete', user })}
+                          >
+                            Delete
+                          </Button>
+                        </>
                       )}
                     </td>
                   </tr>
@@ -272,13 +370,19 @@ export function UsersView() {
       <Window
         opened={dialog !== null}
         onClose={close}
-        title={
-          dialog?.kind === 'delete'
-            ? `Delete ${dialog.user.username}?`
-            : `New password for ${dialog?.user.username}`
-        }
+        title={dialog && TITLES[dialog.kind](dialog.user.name)}
       >
         {dialog?.kind === 'password' && <NewPassword user={dialog.user} onClose={close} />}
+        {dialog?.kind === 'email' && (
+          <AddEmail
+            user={dialog.user}
+            onClose={close}
+            onAdded={(user) => {
+              show(user);
+              if (user.id === me) useSession.setState({ email: user.email });
+            }}
+          />
+        )}
         {dialog?.kind === 'delete' && (
           <DeleteUser
             user={dialog.user}

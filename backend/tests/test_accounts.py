@@ -26,6 +26,7 @@ def fresh(monkeypatch, tmp_path):
     """Nobody has tried anything yet, and nothing was written down."""
     monkeypatch.setattr(main, "attempts", Attempts())
     monkeypatch.setattr(main, "blocked", Limit("login-blocked", 1, Attempts.WINDOW))
+    monkeypatch.setattr(main, "own_changes", Limit("own-changes", 10, 24 * 60 * 60))
     log = Activity(LocalDatabase(tmp_path / "activity.db"))
     monkeypatch.setattr(main, "activity", log)
     return log
@@ -42,15 +43,22 @@ def server(client, accounts, monkeypatch):
     return client
 
 
-def sign_in(client, username="admin", password=PASSWORD):
+def address(name: str) -> str:
+    """The email address of somebody with this name, except for "admin", who has none."""
+    if name.casefold() == "admin" or "@" in name:
+        return name
+    return f"{name.replace(' ', '.').lower()}@lgu.edu.pk"
+
+
+def sign_in(client, name="admin", password=PASSWORD):
     client.cookies.clear()
-    return client.post("/api/session", json={"username": username, "password": password})
+    details = {"email": address(name), "password": password}
+    return client.post("/api/session", json=details)
 
 
-def add(client, username, password="secret 11", admin=False):
-    return client.post(
-        "/api/users", json={"username": username, "password": password, "admin": admin}
-    )
+def add(client, name, password="secret 11", admin=False, email=None):
+    details = {"name": name, "email": email or address(name), "password": password, "admin": admin}
+    return client.post("/api/users", json=details)
 
 
 # Signing in
@@ -75,16 +83,23 @@ def test_images_need_a_sign_in(server):
 def test_sign_in_and_out(server):
     wrong = sign_in(server, password="wrong")
     assert wrong.status_code == 403
-    assert wrong.json()["detail"] == "The roll number, email, or password is not correct."
-    assert sign_in(server, "nobody").json() == wrong.json()
+    text = "The email address or password is not correct."
+    assert sign_in(server, "nobody@lgu.edu.pk").json()["detail"] == text
+    # A hint for people who type something else, and the same one for "admin".
+    assert wrong.json()["detail"] == f"{text} Log in with your LGU email address."
+    for name in "", "Fa-23/BSCS/085":
+        answer = server.post("/api/session", json={"email": name, "password": "wrong"})
+        assert answer.json() == wrong.json()
     assert server.post("/api/samples/coins").status_code == 401
 
-    right = sign_in(server, " Admin ")
+    details = {"email": " Admin ", "password": PASSWORD}
+    right = server.post("/api/session", json=details)
     assert right.status_code == 200
-    assert right.json()["username"] == "admin" and right.json()["admin"] is True
+    assert right.json()["name"] == "admin" and right.json()["admin"] is True
+    assert right.json()["email"] is None
     assert "password" not in right.json()
     assert "HttpOnly" in right.headers["set-cookie"]
-    assert server.get("/api/session").json()["user"]["username"] == "admin"
+    assert server.get("/api/session").json()["user"]["name"] == "admin"
     assert server.post("/api/samples/coins").status_code == 201
 
     server.delete("/api/session")
@@ -110,7 +125,7 @@ def test_made_up_sessions_are_refused(accounts, token):
 
 def test_changed_sessions_are_refused(accounts):
     admin = accounts.sign_in("admin", PASSWORD)
-    student = accounts.add(admin, "student", "secret 11", False)
+    student = accounts.add(admin, "student", "student@lgu.edu.pk", "secret 11", False)
     mine, theirs = accounts.new_token(student), accounts.new_token(admin)
     assert accounts.user_of(mine) == student
     assert accounts.user_of(theirs.rpartition(".")[0] + "." + mine.rpartition(".")[2]) is None
@@ -144,7 +159,7 @@ def test_used_sessions_go_on_until_the_longest_time(server, clock):
     assert first["idle_minutes"] == 60 and first["seconds_left"] == sessions.LONGEST
     for _ in range(sessions.LONGEST // sessions.IDLE - 1):
         clock(sessions.IDLE)
-        assert server.get("/api/session").json()["user"]["username"] == "admin"
+        assert server.get("/api/session").json()["user"]["name"] == "admin"
     clock(sessions.IDLE - 10)
     last = server.get("/api/session")
     assert last.json()["seconds_left"] == 10
@@ -213,11 +228,42 @@ def test_the_first_password_works_only_until_it_is_changed(accounts, tmp_path):
     # A new ADMIN_PASSWORD helps when the password is forgotten, also just once.
     later = Accounts(LocalDatabase(tmp_path / "accounts.db"), "rescue me")
     rescued = later.sign_in("admin", "rescue me")
-    assert rescued.admin
+    assert rescued.admin and rescued.id == admin.id
     assert later.sign_in("admin", "another one") is None
-    other = later.add(rescued, "other", "secret 11", True)
+    other = later.add(rescued, "other", "other@lgu.edu.pk", "secret 11", True)
     later.remove(other, rescued.id)
     assert later.sign_in("admin", "rescue me") is None
+
+    # It even brings the account back when somebody deleted it.
+    last = Accounts(LocalDatabase(tmp_path / "accounts.db"), "rescue me again")
+    again = last.sign_in("admin", "rescue me again")
+    assert again.admin and again.id > other.id
+
+
+def test_the_first_administrator_can_get_an_email_address(server, accounts, tmp_path):
+    admin = sign_in(server).json()
+    path = f"/api/users/{admin['id']}"
+    add(server, "Sara Khan")
+    for email in "sara@gmail.com", "", "sara.khan@lgu.edu.pk":
+        assert server.patch(path, json={"email": email}).status_code in (409, 422)
+    assert server.patch(path, json={"email": " Boss@LGU.edu.pk"}).json()["email"] == "boss@lgu.edu.pk"
+    assert server.patch(path, json={"email": "x@lgu.edu.pk"}).status_code == 409
+    # From now on it is an account like all others.
+    assert sign_in(server, "admin").status_code == 403
+    assert sign_in(server, "boss@lgu.edu.pk").json()["id"] == admin["id"]
+    # But a new ADMIN_PASSWORD still helps.
+    later = Accounts(LocalDatabase(tmp_path / "accounts.db"), "rescue me")
+    assert later.sign_in("admin", "rescue me").id == admin["id"]
+    assert later.sign_in("admin", "rescue me") is None
+    assert later.sign_in("boss@lgu.edu.pk", "rescue me").admin
+
+
+def test_a_student_named_admin_is_nobody_special(server):
+    sign_in(server)
+    student = add(server, "admin", email="student@lgu.edu.pk").json()
+    assert student["name"] == "admin" and student["admin"] is False
+    assert sign_in(server).json()["id"] != student["id"]
+    assert sign_in(server, password="secret 11").status_code == 403
 
 
 def test_accounts_stay_without_the_variable(accounts, tmp_path):
@@ -241,25 +287,55 @@ def test_nobody_gets_in_when_the_first_password_is_missing(client, tmp_path, mon
 
 def test_add_users(server):
     sign_in(server)
-    added = add(server, " Fa-23/BSCS/085 ")
+    added = add(server, "  Sara   Khan ", email=" Sara1@LGU.edu.pk ")
     assert added.status_code == 201
-    assert added.json()["username"] == "Fa-23/BSCS/085" and added.json()["admin"] is False
+    user = added.json()
+    assert (user["name"], user["email"], user["admin"]) == ("Sara Khan", "sara1@lgu.edu.pk", False)
     assert add(server, "instructor", admin=True).json()["admin"] is True
-    names = [user["username"] for user in server.get("/api/users").json()]
-    assert names == ["admin", "instructor", "Fa-23/BSCS/085"]
 
-    again = add(server, "fa-23/bscs/085")
+    # Several people can have the same name, but not the same email address.
+    assert add(server, "Sara Khan", email="sara2@lgu.edu.pk").status_code == 201
+    again = add(server, "Somebody else", email="SARA1@lgu.edu.pk")
     assert again.status_code == 409
-    assert again.json()["detail"] == "There is already a user named fa-23/bscs/085."
+    assert again.json()["detail"] == "There is an account with this email address already."
+    names = [(user["name"], user["email"]) for user in server.get("/api/users").json()]
+    assert names == [
+        ("admin", None), ("instructor", "instructor@lgu.edu.pk"),
+        ("Sara Khan", "sara1@lgu.edu.pk"), ("Sara Khan", "sara2@lgu.edu.pk"),
+    ]  # fmt: skip
 
-    assert sign_in(server, "FA-23/bscs/085", "secret 11").status_code == 200
+    assert sign_in(server, "Sara1@lgu.EDU.pk", "secret 11").json()["id"] == user["id"]
     assert server.post("/api/samples/coins").status_code == 201
+    for name in "Sara Khan", "sara khan", "sara1", str(user["id"]):
+        details = {"email": name, "password": "secret 11"}
+        assert server.post("/api/session", json=details).status_code == 403
 
 
-@pytest.mark.parametrize("username", ["", "a", "x" * 41, "<b>", "-dash", "line\nbreak!"])
-def test_usernames_are_checked(server, username):
+@pytest.mark.parametrize("name", ["", "a", "x" * 61, "<b>", "-dash", "a <b@lgu.edu.pk>", "1st", "a\u202eb"])
+def test_names_are_checked(server, name):
     sign_in(server)
-    assert add(server, username).status_code == 422
+    answer = add(server, name, email="student@lgu.edu.pk")
+    assert answer.status_code == 422 and "A name has 2 to 60" in answer.json()["detail"]
+
+
+@pytest.mark.parametrize("name", ["Li", "Anne-Marie O’Neil Jr.", "D'Souza", "عائشہ ریاض", "José", "Sara Khan 2"])
+def test_names_of_all_languages_are_fine(server, name):
+    sign_in(server)
+    assert add(server, name, email="student@lgu.edu.pk").json()["name"] == name
+
+
+@pytest.mark.parametrize("email", ["", "student", "student@gmail.com", "a b@lgu.edu.pk", "x+1@lgu.edu.pk"])
+def test_added_users_need_a_university_address(server, email):
+    sign_in(server)
+    details = {"name": "Sara", "email": email, "password": "secret 11"}
+    answer = server.post("/api/users", json=details)
+    assert answer.status_code == 422 and "ends in lgu.edu.pk" in answer.json()["detail"]
+
+
+def test_pages_from_before_an_update_are_told_to_load_again(server):
+    answer = server.post("/api/session", json={"username": "admin", "password": PASSWORD})
+    assert answer.status_code == 422 and "Load it again" in answer.json()["detail"]
+    assert PASSWORD not in answer.text
 
 
 @pytest.mark.parametrize("password", ["", "1234567", "x" * 201, "student1", "Password123", "ababababab"])
@@ -270,13 +346,14 @@ def test_passwords_are_checked(server, password):
     assert isinstance(answer.json()["detail"], str)
 
 
-@pytest.mark.parametrize("password", ["Fa-23/BSCS/085", "fa23bscs085", "FA23_BSCS_085"])
-def test_the_username_is_no_password(server, password):
+@pytest.mark.parametrize("password", ["Sara Khan", "sarakhan", "SARA_KHAN", "s.khan.12", "skhan12@lgu.edu.pk"])
+def test_the_name_and_the_email_address_are_no_passwords(server, password):
     sign_in(server)
-    assert add(server, "Fa-23/BSCS/085", password).status_code == 422
-    student = add(server, "Fa-23/BSCS/085").json()
+    email = "skhan12@lgu.edu.pk"
+    assert add(server, "Sara Khan", password, email=email).status_code == 422
+    student = add(server, "Sara Khan", email=email).json()
     changed = server.patch(f"/api/users/{student['id']}", json={"password": password})
-    assert changed.status_code == 422 and "username" in changed.json()["detail"]
+    assert changed.status_code == 422 and "name or email" in changed.json()["detail"]
 
 
 def test_only_administrators_manage_users(server):
@@ -317,11 +394,11 @@ def test_there_is_always_an_administrator(server):
 def test_a_new_password_ends_the_sessions_of_that_user(server, accounts):
     sign_in(server)
     student = add(server, "student").json()
-    token = accounts.new_token(accounts.sign_in("student", "secret 11"))
+    token = accounts.new_token(accounts.sign_in("student@lgu.edu.pk", "secret 11"))
     assert server.patch(f"/api/users/{student['id']}", json={"password": "secret 22"}).is_success
     assert accounts.user_of(token) is None
-    assert accounts.sign_in("student", "secret 11") is None
-    assert accounts.sign_in("student", "secret 22")
+    assert accounts.sign_in("student@lgu.edu.pk", "secret 11") is None
+    assert accounts.sign_in("student@lgu.edu.pk", "secret 22")
 
 
 def test_changing_the_own_password_keeps_this_session(server):
@@ -336,11 +413,132 @@ def test_changing_the_own_password_keeps_this_session(server):
 def test_deleted_users_are_out(server, accounts):
     sign_in(server)
     student = add(server, "student").json()
-    token = accounts.new_token(accounts.sign_in("student", "secret 11"))
+    token = accounts.new_token(accounts.sign_in("student@lgu.edu.pk", "secret 11"))
     assert server.delete(f"/api/users/{student['id']}").status_code == 204
     assert accounts.user_of(token) is None
-    assert accounts.sign_in("student", "secret 11") is None
+    assert accounts.sign_in("student@lgu.edu.pk", "secret 11") is None
     assert server.patch(f"/api/users/{student['id']}", json={"admin": True}).status_code == 404
+
+
+# The own account
+
+
+def profile(client, name, password="secret 11"):
+    """Somebody who is signed in, and the answer to that."""
+    sign_in(client)
+    add(client, name, password)
+    return sign_in(client, name, password).json()
+
+
+def set_password(client, current, password):
+    details = {"current": current, "password": password}
+    return client.post("/api/account/password", json=details)
+
+
+def test_change_the_own_name(server, fresh):
+    me = profile(server, "Sara")
+    changed = server.patch("/api/account", json={"name": "  Sara  Khan "})
+    assert changed.json() == {**me, "name": "Sara Khan"}
+    assert server.get("/api/session").json()["user"]["name"] == "Sara Khan"
+    for name in "", "x", "<b>", "x" * 61:
+        assert server.patch("/api/account", json={"name": name}).status_code == 422
+    # Nothing else can be changed that way.
+    more = {"name": "Sara Khan", "admin": True, "email": "x@lgu.edu.pk", "id": 1}
+    assert server.patch("/api/account", json=more).json() == {**me, "name": "Sara Khan"}
+    assert sign_in(server, "Sara", "secret 11").json()["name"] == "Sara Khan"
+    entry = fresh.page(1, 10, "users")["entries"][0]
+    assert (entry["kind"], entry["person"], entry["target"]) == (
+        "renamed", "Sara <sara@lgu.edu.pk>", "Sara Khan",
+    )  # fmt: skip
+
+
+def test_change_the_own_password(server, accounts, fresh):
+    profile(server, "Sara")
+    elsewhere = accounts.new_token(accounts.sign_in(address("Sara"), "secret 11"))
+    refused = set_password(server, "wrong", "secret 22")
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == "Your current password is not correct."
+    for password in "short", "password123", "sara@lgu.edu.pk":
+        assert set_password(server, "secret 11", password).status_code == 422
+    assert accounts.user_of(elsewhere)
+
+    assert set_password(server, "secret 11", "secret 22").status_code == 200
+    # This session goes on, and all others are over.
+    assert server.post("/api/samples/coins").status_code == 201
+    assert accounts.user_of(elsewhere) is None
+    assert sign_in(server, "Sara", "secret 11").status_code == 403
+    assert sign_in(server, "Sara", "secret 22").status_code == 200
+    kinds = [entry["kind"] for entry in fresh.page(1, 10, search="sara")["entries"]]
+    assert kinds == [
+        "login", "failed", "sample", "password_changed", "failed", "login", "user_added",
+    ]  # fmt: skip
+
+
+def test_the_current_password_cannot_be_guessed(server):
+    profile(server, "Sara")
+    for _ in range(Attempts.PER_USER):
+        assert set_password(server, "wrong", "secret 22").status_code == 422
+    assert set_password(server, "secret 11", "secret 22").status_code == 429
+    delete = server.post("/api/account/delete", json={"password": "secret 11"})
+    assert delete.status_code == 429
+
+
+def test_delete_the_own_account(server, accounts, fresh, tmp_path):
+    me = profile(server, "Sara")
+    token = server.cookies["session"]
+    assert server.post("/api/account/delete", json={"password": "wrong"}).status_code == 422
+    assert server.get("/api/session").json()["user"] == me
+    hashed = accounts.user_of(token).password.encode()
+    assert hashed in (tmp_path / "accounts.db").read_bytes()
+
+    answer = server.post("/api/account/delete", json={"password": "secret 11"})
+    assert answer.status_code == 204 and 'session=""' in answer.headers["set-cookie"]
+    assert accounts.user_of(token) is None
+    assert sign_in(server, "Sara", "secret 11").status_code == 403
+    content = (tmp_path / "accounts.db").read_bytes()
+    assert b"sara@lgu.edu.pk" not in content and hashed not in content
+    assert ("account_deleted", "Sara <sara@lgu.edu.pk>") in [
+        (entry["kind"], entry["person"]) for entry in fresh.page(1, 10)["entries"]
+    ]
+    # The same person can come back, as somebody new.
+    sign_in(server)
+    assert add(server, "Sara").json()["id"] > me["id"]
+
+
+def test_the_last_administrator_stays(server):
+    sign_in(server)
+    goodbye = {"password": PASSWORD}
+    refused = server.post("/api/account/delete", json=goodbye)
+    assert refused.status_code == 422 and "only administrator" in refused.json()["detail"]
+    add(server, "student")
+    assert server.post("/api/account/delete", json=goodbye).status_code == 422
+    add(server, "teacher", admin=True)
+    assert server.post("/api/account/delete", json=goodbye).status_code == 204
+    assert sign_in(server).status_code == 403
+    assert sign_in(server, "teacher", "secret 11").json()["admin"] is True
+
+
+def test_one_person_cannot_use_up_the_saves(server):
+    profile(server, "Sara")
+    assert server.patch("/api/account", json={"name": "Sara"}).status_code == 200
+    assert server.patch("/api/account", json={"name": "?"}).status_code == 422
+    for number in range(10):
+        assert server.patch("/api/account", json={"name": f"Sara {number}"}).status_code == 200
+    assert server.patch("/api/account", json={"name": "Sara"}).status_code == 429
+    assert set_password(server, "secret 11", "secret 22").status_code == 429
+
+
+def test_the_own_account_needs_a_sign_in(client, server, monkeypatch):
+    requests = (
+        ("PATCH", "/api/account", {"name": "Sara"}),
+        ("POST", "/api/account/password", {"current": "a", "password": "b"}),
+        ("POST", "/api/account/delete", {"password": "a"}),
+    )
+    for method, path, details in requests:
+        assert server.request(method, path, json=details).status_code == 401
+    monkeypatch.setattr(main, "accounts", None)
+    for method, path, details in requests:
+        assert client.request(method, path, json=details).status_code == 404
 
 
 # Keeping the file online
@@ -415,8 +613,8 @@ def test_online_accounts_are_shared_by_all_server_copies(blob_store):
 
     # The second copy looks again when it does not know somebody.
     two._database._checked -= accounts_module.RECENT_AGE + 1
-    student = one.add(admin, "student", "secret 11", False)
-    assert two.sign_in("student", "secret 11") == student
+    student = one.add(admin, "student", "student@lgu.edu.pk", "secret 11", False)
+    assert two.sign_in("student@lgu.edu.pk", "secret 11") == student
 
 
 def test_the_accounts_are_ready_before_signing_in(blob_store, client, monkeypatch):
@@ -453,7 +651,7 @@ def test_an_attack_cannot_use_up_the_reads_of_a_month(blob_store, monkeypatch):
     before, day = len(blob_store.calls), 24 * 60 * 60
     for _ in range(day // 30):
         now[0] += 30
-        assert accounts.sign_in("nobody", "wrong") is None
+        assert accounts.sign_in("nobody@lgu.edu.pk", "wrong") is None
         assert accounts.sign_in("admin", PASSWORD) is None
         assert accounts.user_of(old) is None
     assert set(blob_store.calls[before:]) == {"GET"}
@@ -479,13 +677,40 @@ def test_a_new_password_is_known_to_all_copies_at_once(blob_store):
     assert two.user_of(one.new_token(changed)) == changed
 
 
+def test_a_new_name_is_known_to_all_copies_at_once(blob_store):
+    one, two = server_copy(), server_copy()
+    admin = one.sign_in("admin", PASSWORD)
+    sara = one.add(admin, "Sara", "sara@lgu.edu.pk", "secret 11", False)
+    before = one.new_token(sara)
+    assert two.user_of(before) == sara
+    changed = one.change_own(sara, name="Sara Khan")
+    token = one.new_token(changed)
+    calls = len(blob_store.calls)
+    for _ in range(5):
+        assert two.user_of(token).name == "Sara Khan"
+    assert len(blob_store.calls) == calls + 1
+    # Sessions on other devices go on.
+    assert two.user_of(before).name == "Sara Khan" and one.user_of(before)
+
+
+def test_an_older_copy_does_not_undo_a_new_password(blob_store):
+    one, two = server_copy(), server_copy()
+    admin = one.sign_in("admin", PASSWORD)
+    two.sign_in("admin", PASSWORD)
+    one.update(admin, admin.id, password="secret 22")
+    # The second copy has compared the old password, and does not know the new one yet.
+    for change in (lambda: two.change_own(admin, name="Boss"), lambda: two.close(admin)):
+        with pytest.raises(AccountError, match="a moment ago"):
+            change()
+
+
 def test_changes_at_the_same_time_are_all_kept(blob_store):
     one, two = server_copy(), server_copy()
     admin = one.sign_in("admin", PASSWORD)
     two.sign_in("admin", PASSWORD)
-    blob_store.before_upload = lambda: two.add(admin, "second", "secret 11", False)
-    one.add(admin, "first", "secret 11", False)
-    assert [user.username for user in one.all(admin)] == ["admin", "first", "second"]
+    blob_store.before_upload = lambda: two.add(admin, "second", "s2@lgu.edu.pk", "secret 11", False)
+    one.add(admin, "first", "s1@lgu.edu.pk", "secret 11", False)
+    assert [user.name for user in one.all(admin)] == ["admin", "first", "second"]
 
 
 def test_two_copies_set_up_at_the_same_time(blob_store):
@@ -514,7 +739,7 @@ def test_when_the_store_does_not_answer(blob_store, client, monkeypatch):
     assert client.post("/api/samples/coins").status_code == 201
     assert add(client, "student").status_code == 503
     blob_store.broken = False
-    assert [user["username"] for user in client.get("/api/users").json()] == ["admin"]
+    assert [user["name"] for user in client.get("/api/users").json()] == ["admin"]
 
 
 def test_errors_change_nothing_online(blob_store):
@@ -522,7 +747,7 @@ def test_errors_change_nothing_online(blob_store):
     admin = accounts.sign_in("admin", PASSWORD)
     version = blob_store.version
     with pytest.raises(AccountError):
-        accounts.add(admin, "admin", "secret 11", False)
+        accounts.update(admin, admin.id, admin=False)
     assert blob_store.version == version
 
 

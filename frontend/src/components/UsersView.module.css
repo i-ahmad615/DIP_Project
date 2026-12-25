@@ -38,16 +38,14 @@
   display: grid;
   align-items: start;
   gap: 16px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-/* Level with the text fields, below their label and description. */
-.admin {
-  padding: 54px 8px 0;
-}
-
-.submit {
-  margin-top: 45px;
+.finish {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  grid-column: 1 / -1;
 }
 
 .table {
@@ -116,12 +114,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .admin,
-  .submit {
-    margin: 0;
-    padding: 0;
-  }
-
   /* Each user takes two lines instead of one wide row. */
   .table thead {
     display: none;
@@ -137,14 +129,16 @@
   }
 
   .table tbody th,
-  .table tbody td {
+  .table tbody td:nth-child(n) {
     width: auto;
     height: auto;
     padding: 0;
     border: 0;
   }
 
+  /* The buttons may reach over to the left, where the date leaves room. */
   .table tbody .actions {
-    margin-left: -14px;
+    margin-right: -14px;
+    justify-self: end;
   }
 }

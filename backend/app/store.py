@@ -142,3 +142,9 @@ class ImageStore:
     def remove(self, image_id: str) -> None:
         with self._lock:
             self._images.pop(self._key(image_id), None)
+
+    def clear(self) -> None:
+        """Remove all images of the person asking."""
+        with self._lock:
+            for key in [key for key in self._images if key[0] == person.get()]:
+                del self._images[key]

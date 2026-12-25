@@ -26,14 +26,15 @@ export interface Entry {
 
 export const MAX_COMPARE = 4;
 
-export type View = 'workspace' | 'explain' | 'compare' | 'about' | 'users' | 'activity';
+export type View =
+  | 'workspace' | 'explain' | 'compare' | 'about' | 'users' | 'activity' | 'profile';
 
 /** Pages that have nothing to show without an image. */
 export type ImageView = Extract<View, 'explain' | 'compare'>;
 const needsImage = (view: View): view is ImageView => view === 'explain' || view === 'compare';
 
 /** Pages that are not about the images. */
-export const isPage = (view: View) => ['about', 'users', 'activity'].includes(view);
+export const isPage = (view: View) => ['about', 'users', 'activity', 'profile'].includes(view);
 
 interface State {
   status: 'loading' | 'ready' | 'offline';

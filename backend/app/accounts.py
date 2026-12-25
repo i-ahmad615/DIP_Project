@@ -1,9 +1,11 @@
 """Accounts: who can sign in, and who can manage the others.
 
-The first account is called "admin". Its password comes from the environment
-variable ``ADMIN_PASSWORD``. Students sign up on their own with their roll number and
-the email address of the university. Administrators can add accounts on the page
-"Users".
+People sign in with their email address of the university. Their name is only shown, so
+several people can have the same one. Students sign up on their own, and administrators
+can add accounts on the page "Users".
+
+The first account has no email address. Somebody signs in to it as "admin", with the
+password from the environment variable ``ADMIN_PASSWORD``.
 """
 
 from __future__ import annotations
@@ -34,11 +36,7 @@ LOCAL_FILE = Path(__file__).resolve().parents[1] / "accounts.db"
 USUAL_AGE = 10 * 60
 RECENT_AGE = 2
 
-USERNAME = re.compile(r"[^\W_][\w .@/+-]{1,39}")
-# Such as Fa-23/BSCS/085. People also write fa23-bscs-85 or Fa-2023/BSCS/085.
-ROLL_NUMBER = re.compile(
-    r"(fa|sp|su)[ /_-]*(?:20)?(\d\d)[ /_-]*([a-z]{2,10}(?:-[a-z]{1,10})*)[ /_-]*(\d{1,4})", re.I
-)
+SHORTEST_NAME, LONGEST_NAME = 2, 60
 EMAIL_DOMAIN = "lgu.edu.pk"
 # Without "+", because one person could sign up many times with name+1, name+2, and so on.
 EMAIL = re.compile(
@@ -54,8 +52,8 @@ SAVES_A_DAY = 30
 TABLES = (
     """CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        username TEXT NOT NULL,
-        lookup TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        email TEXT UNIQUE,
         password TEXT NOT NULL,
         admin INTEGER NOT NULL,
         created TEXT NOT NULL
@@ -63,7 +61,9 @@ TABLES = (
     "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
 )
 # Raised when the tables change. Older files are then brought up to date.
-TABLES_VERSION = 1
+TABLES_VERSION = 2
+
+TAKEN = "There is an account with this email address already."
 
 
 class AccountError(Exception):
@@ -74,55 +74,66 @@ class AccountError(Exception):
         self.status = status
 
 
+def label(name: str, email: str | None) -> str:
+    """How the activity log writes somebody. The name alone would not say who it was."""
+    return f"{name} <{email}>" if email else name
+
+
 @dataclass(frozen=True)
 class User:
     id: int
-    username: str
+    name: str
+    # Only accounts from before everybody needed one, and the first one, have none.
+    email: str | None
     admin: bool
     created: str
     password: str
-    email: str | None = None
+
+    @property
+    def label(self) -> str:
+        return label(self.name, self.email)
 
     def describe(self) -> dict:
         return {
             "id": self.id,
-            "username": self.username,
+            "name": self.name,
             "email": self.email,
             "admin": self.admin,
             "created": self.created,
         }
 
 
-# Compared with when a username is unknown, so that the answer takes equally long.
+# Compared with when an email address is unknown, so that the answer takes equally long.
 NOBODY = passwords.make_hash(secrets.token_hex())
 
 
-def _tidy(username: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", username).split())
+def _tidy(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).split())
 
 
-def _lookup(username: str) -> str:
+def usual_email(email: str) -> str:
     """Upper and lower case make no difference when signing in."""
-    return _tidy(username).casefold()
+    return _tidy(email).casefold()
 
 
-def _check_username(username: str) -> str:
-    username = _tidy(username)
-    if not USERNAME.fullmatch(username):
+def check_email(email: str) -> str:
+    email = usual_email(email)
+    if not EMAIL.fullmatch(email):
+        raise AccountError(f"Use an LGU email address, which ends in {EMAIL_DOMAIN}.")
+    return email
+
+
+def check_name(name: str) -> str:
+    """The name, written with single spaces. Letters of all languages are fine."""
+    name = _tidy(name)
+    # Marks belong to letters, such as the vowel signs of Urdu.
+    fine = all(letter in " .'’-" or unicodedata.category(letter)[0] in "LMN" for letter in name)
+    if not (SHORTEST_NAME <= len(name) <= LONGEST_NAME and fine and name[0].isalpha()):
         raise AccountError(
-            "A username has 2 to 40 characters: letters, digits, spaces, and . _ - / @ +. "
-            "It starts with a letter or digit."
+            f"A name has {SHORTEST_NAME} to {LONGEST_NAME} characters: letters, digits, spaces, "
+            "and . ' -. It starts with a letter."
         )
-    return username
-
-
-def roll_number(text: str) -> str | None:
-    """Written the usual way, or None when it is not a roll number."""
-    found = ROLL_NUMBER.fullmatch(_tidy(text))
-    if not found:
-        return None
-    term, year, program, number = found.groups()
-    return f"{term.capitalize()}-{year}/{program.upper()}/{number.zfill(3)}"
+    return name
 
 
 def check_password(password: str, *names: str) -> str:
@@ -140,11 +151,11 @@ def _user(row: sqlite3.Row | None) -> User | None:
         return None
     return User(
         row["id"],
-        row["username"],
+        row["name"],
+        row["email"],
         bool(row["admin"]),
         row["created"],
         row["password"],
-        row["email"],
     )
 
 
@@ -152,22 +163,19 @@ def _by_id(connection: sqlite3.Connection, user_id: int) -> User | None:
     return _user(connection.execute("SELECT * FROM users WHERE id = ?", [user_id]).fetchone())
 
 
-def _by_name(connection: sqlite3.Connection, username: str) -> User | None:
-    query = "SELECT * FROM users WHERE lookup = ?"
-    return _user(connection.execute(query, [_lookup(username)]).fetchone())
+def _first_admin(connection: sqlite3.Connection) -> User | None:
+    user_id = _setting(connection, "first_admin")
+    return _by_id(connection, int(user_id)) if user_id else None
 
 
-def _find(connection: sqlite3.Connection, name: str) -> User | None:
-    """By username, by email address, or by a roll number that is written differently."""
-    user = _by_name(connection, name)
-    if user is None:
-        query = "SELECT * FROM users WHERE email = ?"
-        user = _user(connection.execute(query, [_lookup(name)]).fetchone())
-    if user is None and (roll := roll_number(name)):
-        for row in connection.execute("SELECT * FROM users"):
-            if roll_number(row["username"]) == roll:
-                return _user(row)
-    return user
+def _find(connection: sqlite3.Connection, email: str) -> User | None:
+    """Who signs in with this email address. "admin" is good for the first account, but
+    only until that has an address."""
+    email = usual_email(email)
+    if email == FIRST_ADMIN:
+        first = _first_admin(connection)
+        return first if first and not first.email else None
+    return _user(connection.execute("SELECT * FROM users WHERE email = ?", [email]).fetchone())
 
 
 def _setting(connection: sqlite3.Connection, name: str) -> str | None:
@@ -190,19 +198,43 @@ def _count_save(connection: sqlite3.Connection) -> None:
 
 
 def _insert(
-    connection: sqlite3.Connection,
-    username: str,
-    password: str,
-    admin: bool,
-    email: str | None = None,
+    connection: sqlite3.Connection, name: str, email: str | None, password: str, admin: bool
 ) -> User:
     created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     cursor = connection.execute(
-        "INSERT INTO users (username, lookup, password, admin, created, email)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        [username, _lookup(username), password, admin, created, email],
+        "INSERT INTO users (name, email, password, admin, created) VALUES (?, ?, ?, ?, ?)",
+        [name, email, password, admin, created],
     )
     return _by_id(connection, cursor.lastrowid)
+
+
+def _remove_usernames(connection: sqlite3.Connection, columns: list[str]) -> None:
+    """In the first version everybody had a username of their own. It becomes the name."""
+    query = "SELECT id FROM users WHERE lookup = ?"
+    first = connection.execute(query, [FIRST_ADMIN]).fetchone()
+    connection.execute("DROP INDEX IF EXISTS users_email")
+    connection.execute("ALTER TABLE users RENAME TO old_users")
+    connection.execute(TABLES[0])
+    email = "email" if "email" in columns else "NULL"
+    connection.execute(
+        "INSERT INTO users (id, name, email, password, admin, created)"
+        f" SELECT id, username, {email}, password, admin, created FROM old_users"
+    )
+    # So that the number of a deleted account is still never given to somebody else.
+    connection.execute(
+        "UPDATE sqlite_sequence SET seq = (SELECT seq FROM sqlite_sequence"
+        " WHERE name = 'old_users') WHERE name = 'users'"
+    )
+    connection.execute("DROP TABLE old_users")
+    if first:
+        _set(connection, "first_admin", str(first["id"]))
+
+
+def _require_unchanged(connection: sqlite3.Connection, user: User) -> None:
+    """Looks again, because the password was compared with a copy that can be older."""
+    current = _by_id(connection, user.id)
+    if current is None or current.password != user.password:
+        raise AccountError("Your account was changed a moment ago. Log in again.", 409)
 
 
 def _require_admin(connection: sqlite3.Connection, actor: User) -> None:
@@ -260,12 +292,11 @@ class Accounts:
 
     def _set_up(self, connection: sqlite3.Connection) -> None:
         """Make the tables and the first account, unless they are there already."""
+        columns = [row["name"] for row in connection.execute("PRAGMA table_info(users)")]
+        if "username" in columns:
+            _remove_usernames(connection, columns)
         for table in TABLES:
             connection.execute(table)
-        columns = [row["name"] for row in connection.execute("PRAGMA table_info(users)")]
-        if "email" not in columns:
-            connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
-        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email)")
         connection.execute(f"PRAGMA user_version = {TABLES_VERSION}")
         if _setting(connection, "key"):
             return
@@ -284,8 +315,13 @@ class Accounts:
             return None
         password = passwords.make_hash(self._admin_password)
         _set(connection, "first_password", password)
-        connection.execute("DELETE FROM users WHERE lookup = ?", [FIRST_ADMIN])
-        return _insert(connection, FIRST_ADMIN, password, True)
+        first = _first_admin(connection)
+        if first is None:
+            first = _insert(connection, FIRST_ADMIN, None, password, True)
+            _set(connection, "first_admin", str(first.id))
+        query = "UPDATE users SET password = ?, admin = 1 WHERE id = ?"
+        connection.execute(query, [password, first.id])
+        return _by_id(connection, first.id)
 
     def _first_password_was_used(self, connection: sqlite3.Connection) -> bool:
         used = _setting(connection, "first_password")
@@ -297,21 +333,19 @@ class Accounts:
         """Have the accounts at hand before somebody signs in, so that it is fast."""
         self._read(lambda connection: True, USUAL_AGE)
 
-    def sign_in(self, username: str, password: str) -> User | None:
+    def sign_in(self, email: str, password: str) -> User | None:
         if len(password) > passwords.LONGEST:
             return None
         tried = None
         for max_age, allowance in (USUAL_AGE, None), (RECENT_AGE, self._for_sign_in):
-            user = self._read(
-                lambda connection: _find(connection, username), max_age, allowance
-            )
+            user = self._read(lambda connection: _find(connection, email), max_age, allowance)
             stored = user.password if user else NOBODY
             if stored == tried:
                 break
             if passwords.matches(password, stored) and user:
                 return user
             tried = stored
-        is_first = _lookup(username) == FIRST_ADMIN and self._admin_password
+        is_first = usual_email(email) == FIRST_ADMIN and self._admin_password
         typed, first = (text.encode(errors="replace") for text in (password, self._admin_password))
         if is_first and hmac.compare_digest(typed, first):
             if not self._read(self._first_password_was_used, USUAL_AGE):
@@ -331,7 +365,7 @@ class Accounts:
         session_id, started = (
             (session.id, session.started) if session else (secrets.token_hex(12), now)
         )
-        content = f"{user.id}.{session_id}.{started}.{now}.{fingerprint(user)}"
+        content = f"{user.id}.{session_id}.{started}.{now}.{state_of(user)}"
         return f"{content}.{_sign(self.key(), content)}"
 
     def user_of(self, token: str | None) -> User | None:
@@ -367,6 +401,7 @@ class Accounts:
         recent = min(RECENT_AGE, since_then)
         # Such a token leads to one read only, so a whole class can sign up at once.
         is_new = self._database.is_older(since_then)
+        found = None
         for max_age, allowance in (
             (USUAL_AGE, None),
             (recent, None if is_new else self._for_tokens),
@@ -374,75 +409,56 @@ class Accounts:
             user = self._read(
                 lambda connection: _by_id(connection, user_id), max_age, allowance
             )
-            if user and fingerprint(user) == state:
-                return user
-        return None
+            if user is None or not state.startswith(fingerprint(user.password)):
+                continue
+            found = user
+            # Somebody who changed their name must not see the old one again.
+            if not is_new or state == state_of(user):
+                break
+        return found
 
     # Signing up, and choosing a new password by email
 
-    @staticmethod
-    def check_new(username: str, email: str) -> tuple[str, str]:
-        """The roll number and the email address, written the usual way."""
-        roll = roll_number(username)
-        if not roll:
-            raise AccountError("Enter your roll number like this: Fa-23/BSCS/085.")
-        email = _lookup(email)
-        if not EMAIL.fullmatch(email):
-            raise AccountError(f"Use your university email address, which ends in {EMAIL_DOMAIN}.")
-        return roll, email
+    def owner_of(self, email: str) -> User | None:
+        """Who already has an account with this email address."""
+        return self._read(lambda connection: _find(connection, email), USUAL_AGE)
 
-    def owner_of(self, roll: str, email: str) -> User | None:
-        """Who already has an account with this email address or roll number."""
-
-        def work(connection: sqlite3.Connection) -> User | None:
-            return _find(connection, email) or _find(connection, roll)
-
-        return self._read(work, USUAL_AGE)
-
-    def join(self, username: str, email: str, password: str) -> User:
+    def join(self, name: str, email: str, password: str) -> User:
         """Add somebody whose email address was confirmed."""
-        hashed = _new_hash(password, username, email)
+        hashed = _new_hash(password, name, email)
 
         def work(connection: sqlite3.Connection) -> User:
-            if _find(connection, email) or _find(connection, username):
-                text = "Somebody has signed up with this roll number or email address already."
-                raise AccountError(text, 409)
+            if _find(connection, email):
+                raise AccountError(TAKEN, 409)
             _count_save(connection)
-            return _insert(connection, username, hashed, False, email)
+            return _insert(connection, name, email, hashed, False)
 
         return self._database.change(work)
 
-    @staticmethod
-    def usual_name(name: str) -> str:
-        """A roll number the way it is usually written, or else the name in lower case."""
-        return roll_number(name) or _lookup(name)
+    def known_as(self, typed: str) -> str:
+        """What the activity log says for an email address that somebody typed in.
 
-    def known_as(self, name: str) -> str:
-        """What the activity log says for a name that somebody typed in.
-
-        It is empty when nobody has this name and it does not look like one, because people
-        sometimes type their password into the wrong field.
+        It is empty when it is not an address, because people sometimes type their password
+        into the wrong field.
         """
-        user = self._read(lambda connection: _find(connection, name), USUAL_AGE)
-        if user:
-            return user.username
-        usual = self.usual_name(name)
-        return usual if roll_number(usual) or EMAIL.fullmatch(usual) else ""
+        if user := self.owner_of(typed):
+            return user.label
+        typed = usual_email(typed)
+        return typed if typed == FIRST_ADMIN or EMAIL.fullmatch(typed) else ""
 
-    def find(self, name: str) -> User | None:
-        """By username, roll number, or email address."""
+    def find(self, email: str) -> User | None:
         for max_age, allowance in (USUAL_AGE, None), (RECENT_AGE, self._for_sign_in):
-            user = self._read(lambda connection: _find(connection, name), max_age, allowance)
-            if user and user.email:
+            user = self._read(lambda connection: _find(connection, email), max_age, allowance)
+            if user:
                 return user
-        return user
+        return None
 
-    def renew(self, name: str, password: str) -> User | None:
+    def renew(self, email: str, password: str) -> User | None:
         """A new password for somebody who has shown a code from the email."""
-        user = self.find(name)
-        if user is None or user.email is None:
+        user = self.find(email)
+        if user is None:
             return None
-        hashed = _new_hash(password, user.username, user.email)
+        hashed = _new_hash(password, user.name, email)
 
         def work(connection: sqlite3.Connection) -> User | None:
             _count_save(connection)
@@ -451,32 +467,68 @@ class Accounts:
 
         return self._database.change(work)
 
+    # What people do with their own account
+
+    def change_own(self, user: User, name: str | None = None, password: str | None = None) -> User:
+        name = user.name if name is None else check_name(name)
+        hashed = user.password if password is None else _new_hash(password, name, user.email or "")
+
+        def work(connection: sqlite3.Connection) -> User:
+            _require_unchanged(connection, user)
+            _count_save(connection)
+            query = "UPDATE users SET name = ?, password = ? WHERE id = ?"
+            connection.execute(query, [name, hashed, user.id])
+            return _by_id(connection, user.id)
+
+        return self._database.change(work)
+
+    def close(self, user: User) -> None:
+        """Delete the own account."""
+
+        def work(connection: sqlite3.Connection) -> None:
+            _require_unchanged(connection, user)
+            query = "SELECT COUNT(*) FROM users WHERE admin = 1 AND id != ?"
+            if user.admin and not connection.execute(query, [user.id]).fetchone()[0]:
+                raise AccountError(
+                    "You are the only administrator. Make somebody else an administrator first."
+                )
+            _count_save(connection)
+            connection.execute("DELETE FROM users WHERE id = ?", [user.id])
+
+        self._database.change(work)
+
     # Managing users
 
     def all(self, actor: User) -> list[User]:
         def work(connection: sqlite3.Connection) -> list[User]:
             _require_admin(connection, actor)
-            rows = connection.execute("SELECT * FROM users ORDER BY admin DESC, lookup")
+            rows = connection.execute("SELECT * FROM users ORDER BY admin DESC, name COLLATE NOCASE, id")
             return [_user(row) for row in rows]
 
         return self._read(work, 0)
 
-    def add(self, actor: User, username: str, password: str, admin: bool) -> User:
-        username = _check_username(username)
-        hashed = _new_hash(password, username)
+    def add(self, actor: User, name: str, email: str, password: str, admin: bool) -> User:
+        name, email = check_name(name), check_email(email)
+        hashed = _new_hash(password, name, email)
 
         def work(connection: sqlite3.Connection) -> User:
             _require_admin(connection, actor)
-            if _by_name(connection, username):
-                raise AccountError(f"There is already a user named {username}.", 409)
-            return _insert(connection, username, hashed, admin)
+            if _find(connection, email):
+                raise AccountError(TAKEN, 409)
+            return _insert(connection, name, email, hashed, admin)
 
         return self._database.change(work)
 
     def update(
-        self, actor: User, user_id: int, password: str | None = None, admin: bool | None = None
+        self,
+        actor: User,
+        user_id: int,
+        password: str | None = None,
+        admin: bool | None = None,
+        email: str | None = None,
     ) -> User:
         hashed = None if password is None else _new_hash(password)
+        email = None if email is None else check_email(email)
 
         def work(connection: sqlite3.Connection) -> User:
             _require_admin(connection, actor)
@@ -484,11 +536,17 @@ class Accounts:
             if user is None:
                 raise AccountError("This user no longer exists.", 404)
             if password is not None:
-                check_password(password, user.username, user.email or "")
+                check_password(password, user.name, user.email or "")
             if admin is not None and admin != user.admin:
                 if user_id == actor.id:
                     raise AccountError("Another administrator has to change your role.")
                 connection.execute("UPDATE users SET admin = ? WHERE id = ?", [admin, user_id])
+            if email is not None:
+                if user.email:
+                    raise AccountError("This user has an email address already.", 409)
+                if _find(connection, email):
+                    raise AccountError(TAKEN, 409)
+                connection.execute("UPDATE users SET email = ? WHERE id = ?", [email, user_id])
             if hashed:
                 connection.execute(
                     "UPDATE users SET password = ? WHERE id = ?", [hashed, user_id]
@@ -504,7 +562,7 @@ class Accounts:
             _require_admin(connection, actor)
             # So there is always at least one administrator left.
             if user_id == actor.id:
-                raise AccountError("You cannot delete your own account.")
+                raise AccountError("Delete your own account on the page “My profile”.")
             user = _by_id(connection, user_id)
             connection.execute("DELETE FROM users WHERE id = ?", [user_id])
             return user
@@ -516,9 +574,14 @@ def _sign(key: str, content: str) -> str:
     return hmac.new(bytes.fromhex(key), content.encode(), hashlib.sha256).hexdigest()
 
 
-def fingerprint(user: User) -> str:
-    """Changes with the password, which ends the sessions that used the old one."""
-    return hashlib.sha256(user.password.encode()).hexdigest()[:16]
+def fingerprint(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def state_of(user: User) -> str:
+    """The first half changes with the password, which ends the sessions that used the old
+    one. The second half changes with the name, and tells when a copy is out of date."""
+    return fingerprint(user.password) + fingerprint(user.name)
 
 
 class Attempts:
@@ -532,20 +595,20 @@ class Attempts:
         self._by_user = Limit("login-user", self.PER_USER, self.WINDOW)
         self._by_address = Limit("login-address", self.PER_ADDRESS, self.WINDOW)
 
-    def take(self, address: str, username: str) -> bool:
+    def take(self, address: str, email: str) -> bool:
         """Count a sign-in as failed, before the password is checked.
 
         Otherwise many passwords could be tried at the same time, before one was counted.
         """
-        user = address, _lookup(username)
+        user = address, usual_email(email)
         # Others at this address must not suffer when somebody goes on after the limit.
         if self._by_user.reached(user) or not self._by_address.take(address):
             return False
         return self._by_user.take(user)
 
-    def passed(self, address: str, username: str) -> None:
+    def passed(self, address: str, email: str) -> None:
         """The password was right after all."""
-        self._by_user.give_back((address, _lookup(username)))
+        self._by_user.give_back((address, usual_email(email)))
         self._by_address.give_back(address)
 
 

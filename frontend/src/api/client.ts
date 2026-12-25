@@ -69,8 +69,8 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 /** Who is signed in. Asking this also tells the server that the page is still used. */
 export const currentSession = () => json<SessionInfo>('/api/session');
 
-export const signIn = (username: string, password: string) =>
-  json<User>('/api/session', asJson('POST', { username, password }));
+export const signIn = (email: string, password: string) =>
+  json<User>('/api/session', asJson('POST', { email, password }));
 
 export type CodePurpose = 'signup' | 'reset';
 
@@ -78,14 +78,11 @@ export type CodePurpose = 'signup' | 'reset';
 export const newPuzzle = () =>
   json<{ puzzle: string; count: number; bits: number }>('/api/puzzle');
 
-/**
- * Have a code sent by email. The ticket is needed to use it. When somebody signs up, the
- * answer also has the roll number the way it is usually written.
- */
+/** Have a code sent by email. The ticket is needed to use it. New people also have a name. */
 export const askForCode = (
   purpose: CodePurpose,
-  person: { username: string; email?: string; proof: Proof },
-) => json<{ ticket: string; username?: string }>(`/api/${purpose}`, asJson('POST', person));
+  person: { email: string; name?: string; proof: Proof },
+) => json<{ ticket: string }>(`/api/${purpose}`, asJson('POST', person));
 
 /** Finish with the code. This also signs in. */
 export const confirmCode = (
@@ -97,12 +94,25 @@ export const confirmCode = (
 export const signOut = (idle: boolean) =>
   send(`/api/session${idle ? '?idle=true' : ''}`, { method: 'DELETE' });
 
+export const changeOwnName = (name: string) =>
+  json<User>('/api/account', asJson('PATCH', { name }));
+
+/** Ends the sessions of this person on all other devices. */
+export const changeOwnPassword = (current: string, password: string) =>
+  json<User>('/api/account/password', asJson('POST', { current, password }));
+
+export const deleteOwnAccount = (password: string) =>
+  send('/api/account/delete', asJson('POST', { password }));
+
 export const listUsers = () => json<User[]>('/api/users');
 
-export const addUser = (user: { username: string; password: string; admin: boolean }) =>
+export const addUser = (user: Pick<User, 'name' | 'admin'> & { email: string; password: string }) =>
   json<User>('/api/users', asJson('POST', user));
 
-export const changeUser = (id: number, change: { password?: string; admin?: boolean }) =>
+export const changeUser = (
+  id: number,
+  change: { password?: string; admin?: boolean; email?: string },
+) =>
   json<User>(`/api/users/${id}`, asJson('PATCH', change));
 
 export const deleteUser = (id: number) => send(`/api/users/${id}`, { method: 'DELETE' });

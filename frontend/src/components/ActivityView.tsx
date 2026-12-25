@@ -17,8 +17,12 @@ const SIZES = ['25', '50', '100'];
 
 /** What happened, in words. The details are shown below it. */
 const TEXTS: Record<string, (target: string) => string> = {
+  renamed: (target) => `Changed the name to ${target}`,
+  password_changed: () => 'Changed the password',
+  account_deleted: () => 'Deleted the own account',
+  email_added: (target) => `Added the email address of ${target}`,
   login: () => 'Logged in',
-  failed: () => 'Wrong name or password',
+  failed: () => 'Wrong email or password',
   blocked: () => 'Blocked after too many tries',
   logout: () => 'Logged out',
   idle: () => 'Logged out automatically',
@@ -42,14 +46,22 @@ const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 const time = new Intl.DateTimeFormat('en-US', { timeStyle: 'medium' });
 
 function detailsOf({ kind, target, detail }: Activity) {
-  // The email address of somebody who signs up.
+  // Older entries have the email address of somebody who signs up here.
   const address = kind === 'signup' || kind === 'signup_code' ? target : '';
   return [address, detail].filter(Boolean).join(' · ');
+}
+
+/** Names are not unique, so the log has the email address behind them: "Sara <sara@…>". */
+function split(person: string): [name: string, email: string] {
+  const found = /^(.+) <([^<>]+)>$/.exec(person);
+  return found ? [found[1], found[2]] : [person, ''];
 }
 
 function Row({ entry }: { entry: Activity }) {
   const date = new Date(entry.time);
   const details = detailsOf(entry);
+  const [name, email] = split(entry.person);
+  const [target, address] = split(entry.target);
   return (
     <tr>
       <td className={classes.time}>
@@ -57,10 +69,13 @@ function Row({ entry }: { entry: Activity }) {
           {day.format(date)} <span>{time.format(date)}</span>
         </time>
       </td>
-      <th scope="row">{entry.person || <span className="muted">Unknown name</span>}</th>
+      <th scope="row">
+        {name || <span className="muted">Unknown</span>}
+        {email && <span className={classes.small}>{email}</span>}
+      </th>
       <td className={classes.what}>
         <span data-refused={REFUSED.includes(entry.kind) || undefined}>
-          {(TEXTS[entry.kind] ?? (() => entry.kind))(entry.target)}
+          {(TEXTS[entry.kind] ?? (() => entry.kind))(address ? `${target} (${address})` : target)}
         </span>
         {details && <span className={classes.small}>{details}</span>}
       </td>
@@ -133,7 +148,7 @@ export function ActivityView() {
           className={classes.search}
           type="search"
           aria-label="Search the activity"
-          placeholder="Name, technique, or address"
+          placeholder="Name, email, or technique"
           leftSection={<IconSearch size={18} aria-hidden />}
           maxLength={100}
           value={typed}

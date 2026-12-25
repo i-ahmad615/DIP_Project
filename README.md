@@ -74,10 +74,21 @@ On macOS or Linux:
 export ADMIN_PASSWORD=choose-a-password
 ```
 
-Then sign in as `admin` with that password. The variable is only needed the first time.
+Then log in with the word `admin` and that password. The variable is only needed the first
+time.
 
-- Administrators see the page **Users**. There they add people with a username and a
-  password, choose who else is an administrator, set new passwords, and delete accounts.
+- Everybody else logs in with their email address of the university, which ends in
+  `lgu.edu.pk`, and their password. There is one account for each address. The name is only
+  shown, so several people can have the same one.
+- Only the first administrator starts without an address and logs in with the word `admin`.
+  **Add email** on the page **Users** gives that account an address, which then replaces the
+  word.
+- The menu behind the name, at the right end of the header, opens **My profile**. There
+  people change their name or password, or delete their account. A new password and the
+  deletion need the current password. The only administrator cannot be deleted.
+- Administrators see the page **Users**. There they add people with a name, an email
+  address, and a password, choose who else is an administrator, set new passwords, and
+  delete accounts.
 - Administrators also see the page **Activity**: who logged in or out, wrong passwords,
   sign-ups, changes to accounts, and which techniques were applied to images, with the time,
   the network address, and the browser. Names of files and typed passwords are not written
@@ -88,16 +99,17 @@ Then sign in as `admin` with that password. The variable is only needed the firs
 - Logging out ends the session on the server too, so a copy of the cookie is useless.
   Changing a password ends all sessions of that person.
 - A password needs at least 8 characters. Common ones, such as `password123`, and the own
-  username are refused.
-- Students can sign up on their own with their email address of the university, which ends
-  in `lgu.edu.pk`, and their roll number. The roll number becomes their username. They
-  confirm the address with a code of six digits that is sent to it, and they are never
-  administrators.
-- People log in with their username, roll number, or email address.
-- People who forgot their password can have a code sent to their email address. Accounts
-  that an administrator added have no address, so these people contact the admin instead.
-- If the password of `admin` is forgotten, start the application with a new
-  `ADMIN_PASSWORD`. `admin` then gets that password.
+  name or email address are refused.
+- Students can sign up on their own with their name and their email address of the
+  university. They confirm the address with a code of six digits that is sent to it, and
+  they are never administrators.
+- People who forgot their password can have a code sent to their email address.
+- If the password of the first administrator is forgotten, start the application with a new
+  `ADMIN_PASSWORD`. The account then gets that password, and `admin` works again.
+- Earlier versions had usernames, mostly roll numbers. The accounts are converted when the
+  application first starts: the username becomes the name, which people can change on
+  **My profile**. An account without an email address cannot log in until an administrator
+  adds one on the page **Users**.
 - Signing out deletes the person's images and history from the browser, in all tabs.
 - The accounts are kept in an SQLite database, `backend/accounts.db`. It holds passwords
   only as salted hashes. Keep this file and the password out of the repository.
@@ -136,8 +148,9 @@ own computer:
   therefore kept in a private Vercel Blob store, which is part of the free plan. After an
   account is deleted, its last session can go on for up to ten minutes. The free plan
   allows 10,000 reads of this file a month, so the server limits how often it reads it.
-  It also allows 2,000 saves. Signing up and new passwords by email can use 1,400 of them
-  at most: 500 at once, and 30 more every day.
+  It also allows 2,000 saves. Signing up, new passwords by email, and changes on **My
+  profile** can use 1,400 of them at most: 500 at once, and 30 more every day. One person
+  can change their account 10 times a day.
 - The activity log is a file of its own in the same store. To need fewer saves (400 at
   most), the servers collect new entries in the Runtime Cache of Vercel and save them
   together about every half an hour. The page **Activity** shows both.
@@ -248,7 +261,7 @@ frontend/
     store.ts                application state
     session.ts              who is signed in
     api/                    calls to the Python server
-    components/             sign-in, users, viewer, settings, histogram, and more
+    components/             sign-in, profile, users, viewer, settings, histogram, and more
     components/explain/     the page "How it works"
 ```
 

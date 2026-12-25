@@ -26,9 +26,12 @@ LOCAL_FILE = Path(__file__).resolve().parents[1] / "activity.db"
 GROUPS = {
     "logins": ("login", "failed", "blocked", "logout", "idle"),
     "signups": ("signup_code", "signup", "reset_code", "reset"),
-    "users": ("user_added", "made_admin", "made_user", "password_set", "user_deleted"),
+    "users": (
+        "user_added", "made_admin", "made_user", "email_added", "password_set", "user_deleted",
+        "renamed", "password_changed", "account_deleted",
+    ),
     "images": ("upload", "sample", "technique", "download"),
-}
+}  # fmt: skip
 # How many of the newest entries are kept. Counted separately, so that wrong passwords
 # or a busy lesson cannot push out what administrators have changed.
 KEPT = {"failures": 1_000, "images": 3_000, "others": 4_000}

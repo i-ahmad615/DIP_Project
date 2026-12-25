@@ -84,7 +84,7 @@ function CopyEmail() {
 }
 
 const digits = ADMIN.phone.replace(/\D/g, '');
-const message = `Hi, I forgot my password for the ${PROJECT.title}. My username is `;
+const message = `Hi, I forgot my password for the ${PROJECT.title}. My LGU email address is `;
 const short = (address: string) => address.replace(/^https:\/\/(www\.)?|\/$/g, '');
 
 const CONTACTS: { label: string; icon: ReactNode; href: string; text: string }[] = [
@@ -126,7 +126,8 @@ export function ContactAdmin(props: DialogProps) {
   return (
     <GlassModal {...props} title="Contact admin">
       <p>
-        Send your username to <strong>{ADMIN.name}</strong>, who can set a new password for you.
+        Send your LGU email address to <strong>{ADMIN.name}</strong>, who can set a new password
+        for you.
       </p>
       <dl className={classes.contacts}>
         {CONTACTS.map(({ label, icon, href, text }) => (

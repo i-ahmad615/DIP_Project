@@ -18,7 +18,7 @@ from app.database import LocalDatabase, Unavailable
 from .conftest import png
 from .test_accounts import PASSWORD, accounts, add, clock, fresh, server, sign_in  # noqa: F401
 from .test_limits import as_copy, cache  # noqa: F401
-from .test_signup import EMAIL, ROLL, forget, join, mailbox  # noqa: F401
+from .test_signup import EMAIL, NAME, forget, join, mailbox  # noqa: F401
 
 CHROME = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -59,38 +59,38 @@ def test_logins_are_written_down(server, fresh):  # noqa: F811
 
 
 def test_a_password_in_the_wrong_field_is_not_written_down(server, fresh, tmp_path):  # noqa: F811
-    sign_in(server, "my secret password", "admin")
-    sign_in(server, "fa23bscs85", "wrong")
-    sign_in(server, "Someone@LGU.edu.pk", "wrong")
-    assert [person for _, person, *_ in short(fresh)] == ["", "Fa-23/BSCS/085", "someone@lgu.edu.pk"]
+    for typed in "my secret password", "Sara", "Someone@LGU.edu.pk", "Admin":
+        details = {"email": typed, "password": "wrong"}
+        assert server.post("/api/session", json=details).status_code == 403
+    assert [person for _, person, *_ in short(fresh)] == ["", "", "someone@lgu.edu.pk", "admin"]
     assert b"my secret password" not in (tmp_path / "activity.db").read_bytes()
 
 
 def test_changes_by_administrators_are_written_down(server, fresh):  # noqa: F811
     sign_in(server)
-    path = f"/api/users/{add(server, 'teacher', admin=True).json()['id']}"
+    path = f"/api/users/{add(server, 'Teacher', admin=True).json()['id']}"
     server.patch(path, json={"admin": False})
     server.patch(path, json={"admin": True, "password": "secret 22"})
     server.delete(path)
     server.delete(path)
     add(server, "x")
+    teacher = "Teacher <teacher@lgu.edu.pk>"
     assert short(fresh, group="users") == [
-        ("user_added", "admin", "teacher", "As an administrator"),
-        ("made_user", "admin", "teacher", ""),
-        ("password_set", "admin", "teacher", ""),
-        ("made_admin", "admin", "teacher", ""),
-        ("user_deleted", "admin", "teacher", ""),
+        ("user_added", "admin", teacher, "As an administrator"),
+        ("made_user", "admin", teacher, ""),
+        ("password_set", "admin", teacher, ""),
+        ("made_admin", "admin", teacher, ""),
+        ("user_deleted", "admin", teacher, ""),
     ]
 
 
 def test_signing_up_is_written_down(server, mailbox, fresh):  # noqa: F811
     join(server, mailbox)
     forget(server, EMAIL)
+    person = f"{NAME} <{EMAIL}>"
     assert short(fresh) == [
-        ("signup_code", ROLL, EMAIL, ""),
-        ("signup", ROLL, EMAIL, ""),
-        ("reset_code", ROLL, "", ""),
-    ]
+        ("signup_code", person, "", ""), ("signup", person, "", ""), ("reset_code", person, "", ""),
+    ]  # fmt: skip
 
 
 def test_image_work_is_written_down(server, fresh, color):  # noqa: F811

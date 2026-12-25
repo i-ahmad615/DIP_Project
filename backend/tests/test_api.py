@@ -348,7 +348,7 @@ def test_extreme_places_and_bodies(client, gray, number):
     response = client.post("/api/explain", data={"request": as_text(request)})
     assert response.status_code in (200, 422)
     headers = {"Content-Type": "application/json"}
-    body = as_text({"username": number, "password": "secret"})
+    body = as_text({"email": number, "password": "secret"})
     response = client.post("/api/session", content=body, headers=headers)
     assert response.status_code == 422
     assert "secret" not in response.text

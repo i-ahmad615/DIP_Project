@@ -13,7 +13,7 @@ export interface Activity {
   /** Milliseconds, as in JavaScript. */
   time: number;
   kind: string;
-  /** Who did it. Empty when the name that was typed in does not exist. */
+  /** Who did it, such as "Sara Khan <sara@lgu.edu.pk>". Empty when nobody knows. */
   person: string;
   target: string;
   detail: string;
@@ -29,8 +29,9 @@ export interface ActivityPage {
 
 export interface User {
   id: number;
-  username: string;
-  /** Only people who signed up on their own have one. */
+  /** Several people can have the same name. */
+  name: string;
+  /** Only the first administrator, and accounts from before everybody needed one, have none. */
   email: string | null;
   admin: boolean;
   created: string;

@@ -77,8 +77,10 @@
   font-weight: 400;
 }
 
+/* As wide as the menu, so that a long address is cut off. */
 .note {
   display: block;
+  max-width: 200px;
   color: var(--ink-soft);
   font-size: 13px;
   line-height: 18px;
@@ -158,7 +160,14 @@
     margin: 0;
   }
 
-  .user {
+  .actions > * {
+    flex: none;
+  }
+
+  /* Only the name gives way when there is no room. */
+  .actions > .user {
+    min-width: 0;
+    flex: 0 1 auto;
     margin-left: auto;
   }
 }

@@ -1,10 +1,16 @@
-import { Button, FileButton, type ButtonProps } from '@mantine/core';
+import { Box, Button, FileButton, type ButtonProps } from '@mantine/core';
 import { IconUpload } from '@tabler/icons-react';
 import { useStore } from '../store';
 
 export const ACCEPTED = 'image/png,image/jpeg,image/bmp,image/tiff,image/webp,.tif,.tiff,.bmp';
 
-export function UploadButton(props: ButtonProps & { 'data-autofocus'?: boolean }) {
+interface Props extends ButtonProps {
+  /** Shorten the label on phones. */
+  brief?: boolean;
+  'data-autofocus'?: boolean;
+}
+
+export function UploadButton({ brief, ...props }: Props) {
   const upload = useStore((state) => state.upload);
   const uploading = useStore((state) => state.uploading);
   return (
@@ -16,7 +22,9 @@ export function UploadButton(props: ButtonProps & { 'data-autofocus'?: boolean }
           loading={uploading}
           leftSection={<IconUpload size={16} />}
         >
-          Upload image
+          <span>
+            Upload<Box component="span" visibleFrom={brief ? 'xs' : undefined}> image</Box>
+          </span>
         </Button>
       )}
     </FileButton>

@@ -32,13 +32,15 @@ from starlette.exceptions import HTTPException as AnyHTTPException
 from . import activity as activity_log
 from . import explain, imaging, mail, sessions, shared
 from .accounts import (
-    AccountError, Accounts, Attempts, User, check_password, from_environment,
+    AccountError, Accounts, Attempts, User, check_email, check_name, check_password,
+    from_environment, label,
 )  # fmt: skip
 from .catalog import SAMPLES, START_DIR
 from .codes import WRONG, Codes
 from .database import Unavailable, request_token
 from .limits import Limit
 from .operations import OPERATIONS, Operation, OperationError, Result
+from .passwords import matches
 from .robots import PUZZLES, Robots
 from .sessions import Session
 from .store import ImageStore, NewImage, StoredImage
@@ -106,6 +108,8 @@ accounts = from_environment()
 activity = activity_log.from_environment() if accounts else None
 attempts = Attempts()
 blocked = Limit("login-blocked", 1, Attempts.WINDOW)
+# Every change of an account is a save, and one person must not use up those of all others.
+own_changes = Limit("own-changes", 10, 24 * 60 * 60)
 codes = Codes()
 robots = Robots()
 log = logging.getLogger(__name__)
@@ -178,7 +182,7 @@ def _note(request: Request, kind: str, who: str, target: str = "", detail: str =
 
 def _note_work(request: Request, kind: str, target: str = "", detail: str = "") -> None:
     if user := getattr(request.state, "user", None):
-        _note(request, kind, user.username, target, detail)
+        _note(request, kind, user.label, target, detail)
 
 
 @api.exception_handler(AccountError)
@@ -195,6 +199,10 @@ def no_accounts(request: Request, error: AccountError | Unavailable) -> JSONResp
 def not_understood(_: Request, error: RequestValidationError) -> JSONResponse:
     """What is wrong, without repeating it. Infinity, for example, cannot be written as JSON."""
     problems = [{key: item[key] for key in ("type", "loc", "msg")} for item in error.errors()]
+    if any(item["type"] == "missing" for item in problems):
+        # The page only leaves something out when it is still open from before an update.
+        message = "This page has been updated. Load it again to continue."
+        return JSONResponse({"detail": message, "problems": problems}, 422)
     return JSONResponse({"detail": problems}, 422)
 
 
@@ -277,44 +285,64 @@ def _restore(steps: list[Step], uploads: Iterator[tuple[str, bytes]]) -> None:
             store.add_all([_decode(name, data)], step.image_ids)
 
 
+Text = Annotated[str, Field(max_length=200)]
+Password = Annotated[str, Field(max_length=1000)]
+
+
 class SignIn(BaseModel):
-    username: Annotated[str, Field(max_length=200)]
-    password: Annotated[str, Field(max_length=1000)]
+    email: Text
+    password: Password
 
 
 class NewUser(SignIn):
+    name: Text
     admin: bool = False
 
 
 class Proof(BaseModel):
     """The solved puzzles of the check "I'm not a robot"."""
 
-    puzzle: Annotated[str, Field(max_length=200)]
+    puzzle: Text
     answers: Annotated[
         list[Annotated[int, Field(ge=0, lt=2**53)]], Field(max_length=PUZZLES)
     ]
 
 
 class SignUp(BaseModel):
-    username: Annotated[str, Field(max_length=200)]
-    email: Annotated[str, Field(max_length=200)]
+    name: Text
+    email: Text
     proof: Proof
 
 
 class Reset(BaseModel):
-    username: Annotated[str, Field(max_length=200)]
+    email: Text
     proof: Proof
 
 
 class Confirmation(BaseModel):
     ticket: Annotated[str, Field(max_length=2000)]
     code: Annotated[str, Field(max_length=20)]
-    password: Annotated[str, Field(max_length=1000)]
+    password: Password
 
 
 class UserChange(BaseModel):
-    password: Annotated[str | None, Field(max_length=1000)] = None
+    password: Password | None = None
     admin: bool | None = None
+    # Only for accounts that have no address yet.
+    email: Text | None = None
+
+
+class NewName(BaseModel):
+    name: Text
+
+
+class NewPassword(BaseModel):
+    current: Password
+    password: Password
+
+
+class Goodbye(BaseModel):
+    password: Password
 
 
 def _used_accounts() -> Accounts:
@@ -368,25 +396,33 @@ def current_session(request: Request, response: Response) -> dict:
     return answer
 
 
+def _take_try(request: Request, email: str) -> None:
+    """Count a password as wrong until it turns out to be right."""
+    address = _address(request)
+    if not attempts.take(address, email):
+        if blocked.take((address, email)):
+            _note(request, "blocked", accounts.known_as(email))
+        raise AccountError("Too many attempts. Wait a few minutes and try again.", 429)
+
+
 @api.post("/session")
 def sign_in(request: Request, response: Response, details: SignIn) -> dict:
-    people = _used_accounts()
-    address, name = _address(request), details.username
-    if not attempts.take(address, name):
-        if blocked.take((address, name)):
-            _note(request, "blocked", people.known_as(name))
-        raise AccountError("Too many attempts. Wait a few minutes and try again.", 429)
+    people, email = _used_accounts(), details.email
+    _take_try(request, email)
     try:
-        user = people.sign_in(name, details.password)
+        user = people.sign_in(email, details.password)
     except (AccountError, Unavailable):
-        attempts.passed(address, name)
+        attempts.passed(_address(request), email)
         raise
     if user is None:
-        _note(request, "failed", people.known_as(name))
-        raise HTTPException(403, "The roll number, email, or password is not correct.")
-    attempts.passed(address, name)
+        _note(request, "failed", people.known_as(email))
+        text = "The email address or password is not correct."
+        if "@" not in email:
+            text += " Log in with your LGU email address."
+        raise HTTPException(403, text)
+    attempts.passed(_address(request), email)
     _set_cookie(response, user)
-    _note(request, "login", user.username)
+    _note(request, "login", user.label)
     return user.describe()
 
 
@@ -403,7 +439,7 @@ def sign_out(request: Request, idle: bool = False) -> Response:
         return response
     if session:
         accounts.end(session)
-        _note(request, "idle" if idle else "logout", session.user.username)
+        _note(request, "idle" if idle else "logout", session.user.label)
     return response
 
 
@@ -425,17 +461,18 @@ def sign_up(request: Request, details: SignUp) -> dict[str, str]:
     The answer is the same when there is an account already. Only the email tells.
     """
     people = _used_accounts()
-    roll, email = people.check_new(details.username, details.email)
+    name, email = check_name(details.name), check_email(details.email)
     _require_person(people, details.proof)
-    content = {"name": email, "username": roll}
+    content = {"email": email, "name": name}
     code, ticket = codes.new(people.key(), "signup", content, _address(request))
-    owner = people.owner_of(roll, email)
-    if owner:
-        codes.explain_taken(email, owner.username, owner.email == email)
+    taken = people.owner_of(email) is not None
+    if taken:
+        codes.explain_taken(email)
     else:
         codes.send("signup", email, code)
-    _note(request, "signup_code", roll, email, "There is an account already" if owner else "")
-    return {"ticket": ticket, "username": roll}
+    problem = "There is an account already" if taken else ""
+    _note(request, "signup_code", label(name, email), detail=problem)
+    return {"ticket": ticket}
 
 
 @api.post("/signup/confirm", status_code=201)
@@ -443,9 +480,9 @@ def finish_sign_up(request: Request, response: Response, details: Confirmation) 
     people = _used_accounts()
     check_password(details.password)
     with codes.using(people.key(), "signup", details.ticket, details.code) as content:
-        user = people.join(content["username"], content["name"], details.password)
+        user = people.join(content["name"], content["email"], details.password)
     _set_cookie(response, user)
-    _note(request, "signup", user.username, user.email)
+    _note(request, "signup", user.label)
     return user.describe()
 
 
@@ -457,23 +494,20 @@ def reset_password(request: Request, details: Reset) -> dict[str, str]:
     Otherwise everybody could find out who has one. So the rest is done afterwards.
     """
     people = _used_accounts()
+    email = check_email(details.email)
     _require_person(people, details.proof)
-    name = people.usual_name(details.username)
-    code, ticket = codes.new(people.key(), "reset", {"name": name}, _address(request))
+    code, ticket = codes.new(people.key(), "reset", {"email": email}, _address(request))
 
     def send() -> None:
         problem = ""
         try:
-            user = people.find(name)
-            if user is None:
-                problem = "There is no such account"
-            elif user.email is None:
-                problem = "The account has no email address"
+            if people.find(email):
+                codes.send("reset", email, code)
             else:
-                codes.send("reset", user.email, code)
+                problem = "There is no such account"
         except (AccountError, Unavailable) as error:
             problem = str(error)
-        _note(request, "reset_code", people.known_as(name), detail=problem)
+        _note(request, "reset_code", people.known_as(email), detail=problem)
 
     request.state.later.add_task(send)
     return {"ticket": ticket}
@@ -484,12 +518,81 @@ def finish_reset(request: Request, response: Response, details: Confirmation) ->
     people = _used_accounts()
     check_password(details.password)
     with codes.using(people.key(), "reset", details.ticket, details.code) as content:
-        user = people.renew(content["name"], details.password)
+        user = people.renew(content["email"], details.password)
         if user is None:
             raise AccountError(WRONG)
     _set_cookie(response, user)
-    _note(request, "reset", user.username)
+    _note(request, "reset", user.label)
     return user.describe()
+
+
+def account_holder(request: Request) -> User:
+    """The person asking, whose own account this is about."""
+    _used_accounts()
+    return request.state.user
+
+
+Holder = Annotated[User, Depends(account_holder)]
+
+
+def _confirm(request: Request, user: User, password: str) -> None:
+    """Ask for the password again, because a computer can be left without logging out."""
+    email = user.email or user.name
+    _take_try(request, email)
+    if not matches(password, user.password):
+        _note(request, "failed", user.label, detail="On the page “My profile”")
+        raise AccountError("Your current password is not correct.")
+    attempts.passed(_address(request), email)
+
+
+@contextmanager
+def _changing(user: User) -> Iterator[None]:
+    key = str(user.id)
+    if not own_changes.take(key):
+        raise AccountError("You changed your account often today. Try again tomorrow.", 429)
+    try:
+        yield
+    except BaseException:
+        own_changes.give_back(key)
+        raise
+
+
+@api.patch("/account")
+def change_own_name(
+    request: Request, response: Response, user: Holder, details: NewName
+) -> dict:
+    if check_name(details.name) == user.name:
+        return user.describe()
+    with _changing(user):
+        changed = accounts.change_own(user, name=details.name)
+    _set_cookie(response, changed, request.state.session)
+    _note(request, "renamed", user.label, changed.name)
+    return changed.describe()
+
+
+@api.post("/account/password")
+def change_own_password(
+    request: Request, response: Response, user: Holder, details: NewPassword
+) -> dict:
+    """This ends all sessions of the person, except for this one."""
+    _confirm(request, user, details.current)
+    with _changing(user):
+        changed = accounts.change_own(user, password=details.password)
+    _set_cookie(response, changed, request.state.session)
+    _note(request, "password_changed", changed.label)
+    return changed.describe()
+
+
+@api.post("/account/delete", status_code=204)
+def delete_own_account(request: Request, user: Holder, details: Goodbye) -> Response:
+    _confirm(request, user, details.password)
+    accounts.close(user)
+    accounts.end(request.state.session)
+    store.clear()
+    _note(request, "account_deleted", user.label)
+    response = Response(status_code=204)
+    response.delete_cookie(COOKIE)
+    return response
 
 
 def administrator(request: Request) -> User:
@@ -512,9 +615,9 @@ def list_users(actor: Administrator) -> list[dict]:
 
 @api.post("/users", status_code=201)
 def add_user(request: Request, actor: Administrator, details: NewUser) -> dict:
-    user = accounts.add(actor, details.username, details.password, details.admin)
+    user = accounts.add(actor, details.name, details.email, details.password, details.admin)
     role = "As an administrator" if user.admin else ""
-    _note(request, "user_added", actor.username, user.username, role)
+    _note(request, "user_added", actor.label, user.label, role)
     return user.describe()
 
 
@@ -526,12 +629,14 @@ def change_user(
     user_id: UserId,
     change: UserChange,
 ) -> dict:
-    user = accounts.update(actor, user_id, change.password, change.admin)
+    user = accounts.update(actor, user_id, change.password, change.admin, change.email)
+    if change.email is not None:
+        _note(request, "email_added", actor.label, user.label)
     if change.password is not None:
-        _note(request, "password_set", actor.username, user.username)
+        _note(request, "password_set", actor.label, user.label)
     if change.admin is not None:
         kind = "made_admin" if user.admin else "made_user"
-        _note(request, kind, actor.username, user.username)
+        _note(request, kind, actor.label, user.label)
     if user.id == actor.id:
         # A new password ends all sessions of the user, except for this one.
         _set_cookie(response, user, request.state.session)
@@ -542,7 +647,7 @@ def change_user(
 def delete_user(request: Request, actor: Administrator, user_id: UserId) -> None:
     user = accounts.remove(actor, user_id)
     if user:
-        _note(request, "user_deleted", actor.username, user.username)
+        _note(request, "user_deleted", actor.label, user.label)
 
 
 @api.get("/activity")
