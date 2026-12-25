@@ -1022,7 +1022,7 @@ def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
 # vercel.json, so that online nobody has to wait for this server.
 PAGES = (
     "/how-it-works", "/compare", "/about", "/users", "/activity", "/profile",
-    "/login", "/signup", "/forgot-password",
+    "/login", "/register", "/forgot-password",
 )  # fmt: skip
 
 

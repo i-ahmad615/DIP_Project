@@ -83,7 +83,7 @@ time.
 - Only the first administrator starts without an address and logs in with the word `admin`.
   **Add email** on the page **Users** gives that account an address, which then replaces the
   word.
-- The menu behind the name, at the right end of the header, opens **My profile**. There
+- The profile icon at the right end of the header opens a menu with **My profile**. There
   people change their name or password, or delete their account. A new password and the
   deletion need the current password. The only administrator cannot be deleted.
 - Administrators see the page **Users**. There they add people with a name, an email
@@ -194,7 +194,7 @@ Every page has its own address, so the Back button, bookmarks, and links to a pa
 | `/about` | About |
 | `/profile` | My profile |
 | `/users`, `/activity` | For administrators |
-| `/login`, `/signup`, `/forgot-password` | For people who are not logged in |
+| `/login`, `/register`, `/forgot-password` | For people who are not logged in |
 
 Somebody who opens such a link and is not logged in gets there after the login. All other
 addresses show the page "Page not found".

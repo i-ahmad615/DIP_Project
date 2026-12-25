@@ -1,5 +1,5 @@
 import { Button, Menu } from '@mantine/core';
-import { IconChevronDown, IconLogout, IconUserCircle } from '@tabler/icons-react';
+import { IconLogout, IconUserCircle } from '@tabler/icons-react';
 import { linkTo, titleOf, useAddress, type View } from '../address';
 import crest from '../assets/crest.webp';
 import { leave } from '../leave';
@@ -13,7 +13,7 @@ import { UploadButton } from './UploadButton';
 const VIEWS: View[] = ['workspace', 'explain', 'compare', 'about'];
 const ADMIN_VIEWS: View[] = [...VIEWS, 'users', 'activity'];
 
-/** What people can do with their own account, behind their name. */
+/** What people can do with their own account. On a phone, only the icon is shown. */
 function UserMenu() {
   const { name, email, hasAccounts } = useSession();
   const page = useAddress((state) => state.page);
@@ -25,7 +25,7 @@ function UserMenu() {
           variant="subtle"
           color="gray"
           className={classes.user}
-          rightSection={<IconChevronDown size={15} />}
+          rightSection={<IconUserCircle size={26} stroke={1.6} />}
           aria-label={`Signed in as ${name}`}
         >
           <span className="truncate">{name}</span>
@@ -85,8 +85,8 @@ export function Header({ entry }: { entry: Entry | null }) {
       <div className={classes.actions}>
         {entry && worksWithImages(page) && <UploadButton variant="default" brief />}
         {entry && page === 'workspace' && <SaveButton entry={entry} />}
-        <UserMenu />
       </div>
+      <UserMenu />
     </header>
   );
 }

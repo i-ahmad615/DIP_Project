@@ -14,7 +14,7 @@ const PAGES = {
   activity: { path: '/activity', title: 'Activity' },
   profile: { path: '/profile', title: 'My profile' },
   login: { path: '/login', title: 'Login' },
-  signup: { path: '/signup', title: 'Sign up' },
+  signup: { path: '/register', title: 'Register' },
   forgot: { path: '/forgot-password', title: 'Forgot password' },
 } as const;
 

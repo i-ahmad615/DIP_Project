@@ -72,7 +72,7 @@ export function SignIn() {
             {canSignUp && (
               <LinkLine
                 text="No account yet?"
-                action="Sign up"
+                action="Register"
                 page="signup"
                 onClick={() => go('signup')}
               />
@@ -122,11 +122,7 @@ export function SignIn() {
           </>
         )}
 
-        <LinkLine
-          text="Who made this project?"
-          action="About us"
-          onClick={() => setDialog('about')}
-        />
+        <LinkLine action="About us" onClick={() => setDialog('about')} />
       </CoverCard>
       <AboutUs opened={dialog === 'about'} onClose={close} />
       <ContactAdmin opened={dialog === 'contact'} onClose={close} />

@@ -2,7 +2,7 @@ import { Button, PasswordInput, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useState, type FormEvent } from 'react';
 import { changeOwnName, changeOwnPassword, deleteOwnAccount } from '../api/client';
-import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
+import { MIN_PASSWORD, TOO_SHORT } from '../passwords';
 import { endSession, useSession } from '../session';
 import classes from './ProfileView.module.css';
 import { Window } from './Window';
@@ -98,7 +98,7 @@ function PasswordForm() {
       />
       <PasswordInput
         label="New password"
-        description={PASSWORD_RULE}
+        description={`At least ${MIN_PASSWORD} characters`}
         autoComplete="new-password"
         value={password}
         error={errorOf('password')}
@@ -162,24 +162,15 @@ export function ProfileView() {
         {admin && ' and are an administrator'}.
       </p>
       <section aria-labelledby="profile-name">
-        <div>
-          <h2 id="profile-name">Name</h2>
-          <p>Shown in the menu and to administrators.</p>
-        </div>
+        <h2 id="profile-name">Name</h2>
         <NameForm />
       </section>
       <section aria-labelledby="profile-password">
-        <div>
-          <h2 id="profile-password">Password</h2>
-          <p>A new password logs you out on all other devices.</p>
-        </div>
+        <h2 id="profile-password">Password</h2>
         <PasswordForm />
       </section>
       <section aria-labelledby="profile-delete">
-        <div>
-          <h2 id="profile-delete">Delete account</h2>
-          <p>You can sign up again later with the same email address.</p>
-        </div>
+        <h2 id="profile-delete">Delete account</h2>
         <div>
           <Button color="red" variant="light" onClick={() => setDeleting(true)}>
             Delete my account

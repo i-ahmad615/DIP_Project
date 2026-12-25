@@ -7,7 +7,9 @@
   padding: 0 12px;
 }
 
+/* When there is no room, first the title gets two lines, and then the user is cut off. */
 .name {
+  flex: 0 1000 auto;
   margin-left: 12px;
 }
 
@@ -21,6 +23,7 @@
 
 .name h1 {
   margin: 0;
+  min-width: 232px;
   font-size: 18px;
   font-weight: 600;
   line-height: 23px;
@@ -28,6 +31,7 @@
 
 .views {
   display: flex;
+  flex: none;
   margin-left: 32px;
   gap: 2px;
 }
@@ -62,6 +66,7 @@
 
 .actions {
   display: flex;
+  flex: none;
   align-items: center;
   margin-left: auto;
   gap: 8px;
@@ -69,8 +74,11 @@
 }
 
 .user {
-  max-width: 190px;
-  padding: 0 8px;
+  min-width: 80px;
+  max-width: 200px;
+  flex: 0 1 auto;
+  margin-left: 8px;
+  padding: 0 6px 0 10px;
   color: var(--ink);
   font-weight: 400;
 }
@@ -85,6 +93,10 @@
 }
 
 @media (max-width: 1240px) {
+  .name {
+    flex: none;
+  }
+
   .name h1 {
     display: none;
   }
@@ -99,7 +111,8 @@
   }
 }
 
-@media (max-width: 900px) {
+/* The views get a line of their own. */
+@media (max-width: 1180px) {
   .header {
     flex-wrap: wrap;
     padding: 10px 12px;
@@ -112,6 +125,7 @@
 
   .name h1 {
     display: block;
+    min-width: 0;
     font-size: 16px;
     line-height: 20px;
   }
@@ -143,7 +157,8 @@
   }
 
   .user {
-    max-width: 130px;
+    max-width: 150px;
+    flex: none;
   }
 }
 
@@ -153,19 +168,31 @@
     font-size: 15px;
   }
 
-  .actions {
-    width: 100%;
+  .name {
+    min-width: 0;
+  }
+
+  .user {
+    min-width: 0;
+    padding: 0 5px;
+  }
+
+  .user :global(.truncate) {
+    display: none;
+  }
+
+  .user :global(.mantine-Button-section) {
     margin: 0;
   }
 
-  .actions > * {
-    flex: none;
+  /* The buttons get a line of their own, if there are any. */
+  .actions {
+    width: 100%;
+    order: 1;
+    margin: 0;
   }
 
-  /* Only the name gives way when there is no room. */
-  .actions > .user {
-    min-width: 0;
-    flex: 0 1 auto;
-    margin-left: auto;
+  .actions:empty {
+    display: none;
   }
 }

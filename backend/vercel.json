@@ -3,7 +3,7 @@
   "regions": ["sin1"],
   "rewrites": [
     {
-      "source": "/(how-it-works|compare|about|users|activity|profile|login|signup|forgot-password)",
+      "source": "/(how-it-works|compare|about|users|activity|profile|login|register|forgot-password)",
       "destination": "/index.html"
     }
   ],
