@@ -61,21 +61,34 @@ another one with `python run.py --port 8080`.
 
 ## Sign-in
 
-The first page asks for a name or roll number, which is shown in the header. The name
-stays in the browser. To let only your class in, set a password in the environment
-variable `ACCESS_PASSWORD` before the server starts. Everybody then signs in with that
-password. Without it, a name is enough.
+On your own computer, the first page only asks for a name. To use accounts, choose a
+password for the first administrator before you start the application. On Windows:
 
-- Keep the password out of this repository. For the online version, add it in the Vercel
-  project under Settings, Environment Variables, and deploy again.
-- A sign-in lasts seven days. Changing the password ends all of them.
-- Signing out removes the images from the browser, so that the next person at the same
-  computer does not see them.
+```bash
+set ADMIN_PASSWORD=choose-a-password
+```
+
+On macOS or Linux:
+
+```bash
+export ADMIN_PASSWORD=choose-a-password
+```
+
+Then sign in as `admin` with that password. The variable is only needed the first time.
+
+- Administrators see the page **Users**. There they add people with a username and a
+  password, choose who else is an administrator, set new passwords, and delete accounts.
+- Changing a password ends the sessions of that person. A sign-in lasts seven days.
+- If the password of `admin` is forgotten, start the application with a new
+  `ADMIN_PASSWORD`. `admin` then gets that password.
+- Signing out deletes the person's images and history from the browser, in all tabs.
+- The accounts are kept in an SQLite database, `backend/accounts.db`. It holds passwords
+  only as salted hashes. Keep this file and the password out of the repository.
 
 ## Online version
 
 The application is also online at **https://image-enhancement-system-psi.vercel.app**.
-Every push to the `main` branch updates it. Three things differ from running it on your
+Every push to the `main` branch updates it. Four things differ from running it on your
 own computer:
 
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
@@ -84,10 +97,15 @@ own computer:
   takes a moment longer. The sign-in page and the start page do not wait for it.
 - Several copies of the server can run at the same time, each with its own memory. When
   a copy does not know an image, the browser sends what is needed to make it again.
+- The disk of the server is emptied when it sleeps. The SQLite file with the accounts is
+  therefore kept in a private Vercel Blob store, which is part of the free plan. After an
+  account is deleted, its last session can go on for up to five minutes.
 
 To put your own copy online, import the repository in Vercel and set the root
-directory to `backend`. The class password is the only other setting. The server runs in
-Singapore; to move it closer to your users, change `regions` in `backend/vercel.json`.
+directory to `backend`. Connect a private Blob store to the project, add the environment
+variable `ADMIN_PASSWORD`, and deploy again. Without these two, nobody can sign in. The
+server runs in Singapore; to move it closer to your users, change `regions` in
+`backend/vercel.json`.
 
 ## How to use it
 
@@ -162,7 +180,8 @@ backend/
     imaging.py              reading, describing, and writing images
     store.py                images held in memory
     explain.py              works out single pixels step by step
-    session.py              sign-in with the class password
+    accounts.py             sign-in, users, and administrators
+    database.py             the SQLite file, on this computer or online
     operations/             one file per group of techniques
     samples/                sample images
     start/                  ready-made files for the start page
@@ -176,7 +195,7 @@ frontend/
     store.ts                application state
     session.ts              who is signed in
     api/                    calls to the Python server
-    components/             sign-in, header, viewer, settings, histogram, and more
+    components/             sign-in, users, viewer, settings, histogram, and more
     components/explain/     the page "How it works"
 ```
 

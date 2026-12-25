@@ -1,3 +1,11 @@
+/** An account. The server never sends passwords. */
+export interface User {
+  id: number;
+  username: string;
+  admin: boolean;
+  created: string;
+}
+
 export interface ImageInfo {
   id: string;
   name: string;

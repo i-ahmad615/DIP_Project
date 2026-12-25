@@ -15,6 +15,7 @@ const VIEWS: { value: View; label: string }[] = [
   { value: 'compare', label: 'Compare' },
   { value: 'about', label: 'About' },
 ];
+const ADMIN_VIEWS: typeof VIEWS = [...VIEWS, { value: 'users', label: 'Users' }];
 
 function UserMenu() {
   const name = useSession((state) => state.name);
@@ -24,7 +25,7 @@ function UserMenu() {
     // Several people may use the same computer, so nothing is left behind.
     await clear();
     await signOut().catch(() => undefined);
-    useSession.setState({ name: null, expired: false });
+    useSession.setState({ name: null, admin: false, expired: false });
   }
 
   return (
@@ -43,7 +44,7 @@ function UserMenu() {
       <Menu.Dropdown>
         <Menu.Item leftSection={<IconLogout size={16} />} onClick={() => void leave()}>
           Sign out
-          <span className={classes.note}>Removes your images from this browser</span>
+          <span className={classes.note}>Deletes your images and history</span>
         </Menu.Item>
       </Menu.Dropdown>
     </Menu>
@@ -54,6 +55,7 @@ export function Header({ entry }: { entry: Entry | null }) {
   const view = useStore((state) => state.view);
   const setView = useStore((state) => state.setView);
   const compareCount = useStore((state) => state.compareIds.length);
+  const admin = useSession((state) => state.admin);
 
   return (
     <header className={classes.header}>
@@ -63,7 +65,7 @@ export function Header({ entry }: { entry: Entry | null }) {
         <h1>{PROJECT.shortTitle}</h1>
       </div>
       <nav className={classes.views} aria-label="Views">
-        {VIEWS.map(({ value, label }) => (
+        {(admin ? ADMIN_VIEWS : VIEWS).map(({ value, label }) => (
           <button
             key={value}
             type="button"
@@ -76,7 +78,7 @@ export function Header({ entry }: { entry: Entry | null }) {
         ))}
       </nav>
       <div className={classes.actions}>
-        {entry && view !== 'about' && <UploadButton variant="default" />}
+        {entry && view !== 'about' && view !== 'users' && <UploadButton variant="default" />}
         {entry && view === 'workspace' && <SaveButton entry={entry} />}
         <UserMenu />
       </div>

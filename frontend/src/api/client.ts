@@ -1,6 +1,6 @@
 import { endSession } from '../session';
 import { fitUpload } from './fitUpload';
-import { addHistory, historyOf, previewUrl, remember, shownOf, type Shown } from './history';
+import { addHistory, forgetAll, historyOf, previewUrl, remember, shownOf, type Shown } from './history';
 import type {
   ExplainRequest,
   Figure,
@@ -12,6 +12,7 @@ import type {
   ProcessResponse,
   Sample,
   SaveFormat,
+  User,
 } from './types';
 
 /** The server could not be reached at all, as opposed to refusing a request. */
@@ -21,7 +22,7 @@ export class OfflineError extends Error {
   }
 }
 
-/** The server wants the class password first. */
+/** The server wants the person to sign in first. */
 class SignedOutError extends Error {}
 
 /** The server no longer has an image that the request is about. */
@@ -48,31 +49,33 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   throw new Error('The server could not complete this request.');
 }
 
+const asJson = (method: string, body: object): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send(path, init)).json() as Promise<T>;
 }
 
-export const needsPassword = () =>
-  json<{ needs_password: boolean }>('/api/session').then((session) => session.needs_password);
+/** Who is signed in, and whether the server uses accounts at all. */
+export const currentSession = () => json<{ accounts: boolean; user: User | null }>('/api/session');
 
-/** Whether the server accepted the password. */
-export async function signIn(password: string): Promise<boolean> {
-  let response: Response;
-  try {
-    response = await fetch('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
-    });
-  } catch {
-    throw new OfflineError();
-  }
-  if (response.ok) return true;
-  if (response.status === 403) return false;
-  throw new OfflineError();
-}
+export const signIn = (username: string, password: string) =>
+  json<User>('/api/session', asJson('POST', { username, password }));
 
 export const signOut = () => send('/api/session', { method: 'DELETE' });
+
+export const listUsers = () => json<User[]>('/api/users');
+
+export const addUser = (user: { username: string; password: string; admin: boolean }) =>
+  json<User>('/api/users', asJson('POST', user));
+
+export const changeUser = (id: number, change: { password?: string; admin?: boolean }) =>
+  json<User>(`/api/users/${id}`, asJson('PATCH', change));
+
+export const deleteUser = (id: number) => send(`/api/users/${id}`, { method: 'DELETE' });
 
 let limitRequest: Promise<number | null> | null = null;
 
@@ -222,6 +225,14 @@ export function getHistogram(id: string): Promise<Histogram> {
     histograms.set(id, request);
   }
   return request;
+}
+
+/** Remove every image from this browser, also those of tabs that were closed. */
+export async function forgetImages() {
+  for (const view of restoredViews.values()) void view.then(URL.revokeObjectURL, () => undefined);
+  restoredViews.clear();
+  histograms.clear();
+  await forgetAll();
 }
 
 /** Download an image. Fetched first, so that an error can be shown properly. */

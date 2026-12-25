@@ -26,12 +26,14 @@ export interface Entry {
 
 export const MAX_COMPARE = 4;
 
-export type View = 'workspace' | 'explain' | 'compare' | 'about';
+export type View = 'workspace' | 'explain' | 'compare' | 'about' | 'users';
 
 interface State {
   status: 'loading' | 'ready' | 'offline';
   operations: Operation[];
   samples: Sample[];
+  /** Whose images these are. */
+  owner: string | null;
   entries: Entry[];
   view: View;
   /** The image on screen. */
@@ -53,6 +55,8 @@ interface State {
 
 interface Actions {
   start: () => Promise<void>;
+  /** Begin to work as this person, without the images of anybody else. */
+  enter: (owner: string) => Promise<void>;
   upload: (files: File[], use?: 'input' | 'second') => Promise<void>;
   openSample: (id: string) => Promise<void>;
   apply: () => Promise<void>;
@@ -66,7 +70,7 @@ interface Actions {
   resetParams: () => void;
   toggleCompare: (id: string) => void;
   remove: (ids: string[]) => void;
-  /** Forget everything, for the next person at this computer. */
+  /** Delete all images and settings, for the next person at this computer. */
   clear: () => Promise<void>;
 }
 
@@ -74,6 +78,7 @@ const INITIAL: State = {
   status: 'loading',
   operations: [],
   samples: [],
+  owner: null,
   entries: [],
   view: 'workspace',
   selectedId: null,
@@ -155,6 +160,11 @@ export const useStore = create<State & Actions>()(
           } catch {
             set({ status: 'offline' });
           }
+        },
+
+        enter: async (owner) => {
+          if (get().owner !== owner && get().entries.length > 0) await get().clear();
+          set({ owner });
         },
 
         upload: async (files, use = 'input') => {
@@ -294,8 +304,10 @@ export const useStore = create<State & Actions>()(
           const ids = get().entries.map((entry) => entry.image.id);
           const { status, operations, samples, uploadLimit } = get();
           set({ ...INITIAL, status, operations, samples, uploadLimit });
-          forget(ids, []);
-          await Promise.allSettled(ids.map((id) => api.deleteImage(id)));
+          await Promise.allSettled([
+            api.forgetImages(),
+            ...ids.map((id) => api.deleteImage(id)),
+          ]);
         },
       };
     },
@@ -303,8 +315,8 @@ export const useStore = create<State & Actions>()(
       name: 'image-workspace',
       version: 1,
       storage: createJSONStorage(() => sessionStorage),
-      partialize: ({ entries, view, selectedId, inputId, secondId, compareIds, operationId, params }) => ({
-        entries, view, selectedId, inputId, secondId, compareIds, operationId, params,
+      partialize: ({ owner, entries, view, selectedId, inputId, secondId, compareIds, operationId, params }) => ({
+        owner, entries, view, selectedId, inputId, secondId, compareIds, operationId, params,
       }),
     },
   ),

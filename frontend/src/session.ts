@@ -2,22 +2,32 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 interface Session {
-  /** The name given at sign-in, or null when nobody is signed in. */
+  /** The username, or the name that was typed in when there are no accounts. */
   name: string | null;
-  /** Whether the server asks for the class password. Remembered from the last visit. */
-  needsPassword: boolean;
+  /** Administrators see the page "Users". The server checks this as well. */
+  admin: boolean;
+  /** Whether the server uses accounts. Remembered from the last visit. */
+  hasAccounts: boolean;
   /** The server ended the session, so the person has to sign in again. */
   expired: boolean;
 }
 
-/** The name stays in this browser. The server only checks the password. */
+const STORAGE = 'image-session';
+
 export const useSession = create<Session>()(
-  persist((): Session => ({ name: null, needsPassword: true, expired: false }), {
-    name: 'image-session',
-    version: 1,
+  persist((): Session => ({ name: null, admin: false, hasAccounts: true, expired: false }), {
+    name: STORAGE,
+    version: 2,
   }),
 );
 
 export function endSession() {
-  if (useSession.getState().name !== null) useSession.setState({ name: null, expired: true });
+  if (useSession.getState().name !== null) {
+    useSession.setState({ name: null, admin: false, expired: true });
+  }
 }
+
+// Signing out in one tab signs out in all of them.
+window.addEventListener('storage', (event) => {
+  if (event.key === STORAGE || event.key === null) void useSession.persist.rehydrate();
+});

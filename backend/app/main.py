@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import mimetypes
 import os
 import re
@@ -16,12 +17,17 @@ import cv2
 from fastapi import (
     Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile,
 )  # fmt: skip
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
 
-from . import explain, imaging, session
+from . import explain, imaging
+from .accounts import (
+    LIFETIME, AccountError, Attempts, User, from_environment,
+)  # fmt: skip
 from .catalog import SAMPLES, START_DIR
+from .database import Unavailable, request_token
 from .operations import OPERATIONS, OperationError, Result
 from .store import ImageStore, NewImage, StoredImage
 
@@ -53,13 +59,38 @@ EXPLAIN_SIZE = 800
 
 app = FastAPI(title="Digital Image Enhancement and Analysis System")
 store = ImageStore(MEMORY_LIMIT)
+accounts = from_environment()
+attempts = Attempts()
+log = logging.getLogger(__name__)
+
+COOKIE = "session"
+# These answer before sign-in. They also wake the server up for the first image.
+OPEN_PATHS = {"/api/session", "/api/limits"}
 
 
 @app.middleware("http")
 async def require_sign_in(request: Request, call_next):
-    if session.needs_sign_in(request.url.path, request.cookies.get(session.COOKIE)):
-        return JSONResponse({"detail": "Sign in to continue."}, 401)
+    request_token.set(request.headers.get("x-vercel-oidc-token"))
+    path = request.url.path
+    if accounts and path.startswith("/api/") and path not in OPEN_PATHS:
+        try:
+            user = await run_in_threadpool(accounts.user_of, request.cookies.get(COOKIE))
+        except (AccountError, Unavailable) as error:
+            return no_accounts(request, error)
+        if user is None:
+            return JSONResponse({"detail": "Sign in to continue."}, 401)
+        request.state.user = user
     return await call_next(request)
+
+
+@app.exception_handler(AccountError)
+@app.exception_handler(Unavailable)
+def no_accounts(request: Request, error: AccountError | Unavailable) -> JSONResponse:
+    if isinstance(error, AccountError):
+        return JSONResponse({"detail": str(error)}, error.status)
+    log.error("%s", error)
+    message = "The accounts cannot be reached right now. Try again in a moment."
+    return JSONResponse({"detail": message}, 503)
 
 
 class ProcessRequest(BaseModel):
@@ -119,39 +150,94 @@ def restore(
 
 
 class SignIn(BaseModel):
-    password: str = ""
+    username: Annotated[str, Field(max_length=200)]
+    password: Annotated[str, Field(max_length=1000)]
 
 
-@app.get("/api/session")
-def current_session(request: Request) -> dict[str, bool]:
-    return {
-        "needs_password": bool(session.password()),
-        "signed_in": session.is_signed_in(request.cookies.get(session.COOKIE)),
-    }
+class NewUser(SignIn):
+    admin: bool = False
 
 
-@app.post("/api/session", status_code=204)
-def sign_in(request: Request, details: SignIn) -> Response:
-    if not session.is_password(details.password) and session.password():
-        time.sleep(0.5)  # Slows down guessing.
-        raise HTTPException(403, "The password is not correct.")
-    response = Response(status_code=204)
+class UserChange(BaseModel):
+    password: Annotated[str | None, Field(max_length=1000)] = None
+    admin: bool | None = None
+
+
+def _start_session(response: Response, user: User) -> None:
     response.set_cookie(
-        session.COOKIE,
-        session.new_token(),
-        max_age=session.LIFETIME,
+        COOKIE,
+        accounts.new_token(user),
+        max_age=LIFETIME,
         httponly=True,
         samesite="lax",
         secure=ON_VERCEL,
     )
-    return response
+
+
+@app.get("/api/session")
+def current_session(request: Request) -> dict:
+    """Who is signed in, and whether accounts are used at all."""
+    user = accounts.user_of(request.cookies.get(COOKIE)) if accounts else None
+    return {"accounts": accounts is not None, "user": user and user.describe()}
+
+
+@app.post("/api/session")
+def sign_in(request: Request, response: Response, details: SignIn) -> dict:
+    if accounts is None:
+        raise HTTPException(404, "This server is used without accounts.")
+    address = request.headers.get("x-real-ip") if ON_VERCEL else None
+    address = address or (request.client.host if request.client else "")
+    attempts.check(address, details.username)
+    user = accounts.sign_in(details.username, details.password)
+    if user is None:
+        attempts.failed(address, details.username)
+        raise HTTPException(403, "The username or password is not correct.")
+    _start_session(response, user)
+    return user.describe()
 
 
 @app.delete("/api/session", status_code=204)
 def sign_out() -> Response:
     response = Response(status_code=204)
-    response.delete_cookie(session.COOKIE)
+    response.delete_cookie(COOKIE)
     return response
+
+
+def administrator(request: Request) -> User:
+    """The person asking, who must be allowed to manage users."""
+    user = getattr(request.state, "user", None)
+    if user is None or not user.admin:
+        raise HTTPException(403, "Only administrators can manage users.")
+    return user
+
+
+Administrator = Annotated[User, Depends(administrator)]
+
+
+@app.get("/api/users")
+def list_users(actor: Administrator) -> list[dict]:
+    return [user.describe() for user in accounts.all(actor)]
+
+
+@app.post("/api/users", status_code=201)
+def add_user(actor: Administrator, details: NewUser) -> dict:
+    return accounts.add(actor, details.username, details.password, details.admin).describe()
+
+
+@app.patch("/api/users/{user_id}")
+def change_user(
+    actor: Administrator, response: Response, user_id: int, change: UserChange
+) -> dict:
+    user = accounts.update(actor, user_id, change.password, change.admin)
+    if user.id == actor.id:
+        # A new password ends all sessions of the user, except for this one.
+        _start_session(response, user)
+    return user.describe()
+
+
+@app.delete("/api/users/{user_id}", status_code=204)
+def delete_user(actor: Administrator, user_id: int) -> None:
+    accounts.remove(actor, user_id)
 
 
 def _find(image_id: str) -> StoredImage:

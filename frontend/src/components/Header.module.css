@@ -163,6 +163,16 @@
 }
 
 @media (max-width: 640px) {
+  .views button {
+    padding: 0 7px;
+    font-size: 15px;
+  }
+
+  .views button[aria-current]::after {
+    right: 7px;
+    left: 7px;
+  }
+
   .actions {
     width: 100%;
     margin: 0;

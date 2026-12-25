@@ -12,6 +12,12 @@
   --mark: #d3202f;
 }
 
+/* Darker than the defaults, so that hints and errors are easy to read. */
+:root[data-mantine-color-scheme] {
+  --mantine-color-dimmed: var(--ink-soft);
+  --mantine-color-error: #b3261e;
+}
+
 html,
 body,
 #root {

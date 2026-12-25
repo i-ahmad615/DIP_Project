@@ -1,0 +1,157 @@
+.page {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 40px 32px 72px;
+}
+
+.page h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.intro {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 17px;
+}
+
+.page section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.page h2 {
+  margin: 0 0 14px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.page h2 span {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+/* Errors appear below the fields, so everything lines up at the top. */
+.form {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+}
+
+/* Level with the text fields, below their label and description. */
+.admin {
+  padding: 54px 8px 0;
+}
+
+.submit {
+  margin-top: 45px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+}
+
+.table th,
+.table td {
+  padding: 7px 16px 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: left;
+}
+
+.table thead th {
+  border-bottom-color: var(--line-strong);
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.table tbody th {
+  overflow-wrap: anywhere;
+}
+
+.table td:nth-child(2) {
+  width: 170px;
+  height: 36px;
+}
+
+.table td:nth-child(3) {
+  width: 130px;
+}
+
+.date {
+  white-space: nowrap;
+}
+
+.table .actions {
+  padding-right: 0;
+  white-space: nowrap;
+}
+
+.hidden {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.question {
+  margin: 0;
+  font-size: 16px;
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .page {
+    padding: 24px 16px 48px;
+  }
+
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin,
+  .submit {
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Each user takes two lines instead of one wide row. */
+  .table thead {
+    display: none;
+  }
+
+  .table tbody tr {
+    display: grid;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    gap: 6px 12px;
+    grid-template-columns: minmax(0, 1fr) 150px;
+  }
+
+  .table tbody th,
+  .table tbody td {
+    width: auto;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .table tbody .actions {
+    margin-left: -14px;
+  }
+}

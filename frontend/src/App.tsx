@@ -12,8 +12,10 @@ import { InfoPanel } from './components/InfoPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SignIn } from './components/SignIn';
 import { TechniqueNav } from './components/TechniqueNav';
+import { UsersView } from './components/UsersView';
 import { useBefore, Viewer } from './components/Viewer';
-import { useSession } from './session';
+import { currentSession } from './api/client';
+import { endSession, useSession } from './session';
 import { findEntry, useStore, type Entry } from './store';
 
 // Brings its own library for formulas, so it is loaded when it is needed.
@@ -38,10 +40,12 @@ function Workspace({ entry }: { entry: Entry }) {
 
 function View({ entry }: { entry: Entry | null }) {
   const view = useStore((state) => state.view);
+  const admin = useSession((state) => state.admin);
+  if (view === 'users' && admin) return <main className={classes.scroll}><UsersView /></main>;
   if (view === 'about') return <main className={classes.scroll}><AboutView /></main>;
   if (!entry) return <main className={classes.scroll}><EmptyState /></main>;
   if (view === 'compare') return <main className={classes.compare}><CompareView /></main>;
-  if (view === 'workspace') return <Workspace entry={entry} />;
+  if (view !== 'explain') return <Workspace entry={entry} />;
   return (
     <Suspense fallback={<div className={classes.waiting}><Loader aria-label="Loading" /></div>}>
       <ExplainView />
@@ -58,6 +62,18 @@ function Application() {
   const entry = useStore((state) => findEntry(state.entries, state.selectedId));
 
   useEffect(() => void start(), [start]);
+
+  // The rights can have changed since the last visit, or the session has ended.
+  useEffect(() => {
+    if (!useSession.getState().hasAccounts) return;
+    currentSession().then(
+      ({ accounts, user }) => {
+        if (user) useSession.setState({ name: user.username, admin: user.admin });
+        else if (accounts) endSession();
+      },
+      () => undefined,
+    );
+  }, []);
 
   if (status === 'offline') {
     return (
@@ -85,7 +101,7 @@ function Application() {
       <View entry={entry} />
       {entry && (view === 'workspace' || view === 'compare') && <HistoryStrip />}
       <Dropzone.FullScreen
-        active={view !== 'about'}
+        active={view !== 'about' && view !== 'users'}
         accept={DROP_TYPES}
         onDrop={(files) => void upload(files)}
       >
@@ -97,5 +113,13 @@ function Application() {
 
 export function App() {
   const signedIn = useSession((state) => state.name !== null);
+  const signedOut = useSession((state) => state.name === null && !state.expired);
+  const clear = useStore((state) => state.clear);
+
+  // Also when it happened in another tab, or when a closed tab left images behind.
+  useEffect(() => {
+    if (signedOut) void clear();
+  }, [signedOut, clear]);
+
   return signedIn ? <Application /> : <SignIn />;
 }

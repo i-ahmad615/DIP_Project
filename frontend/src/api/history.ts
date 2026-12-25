@@ -1,4 +1,4 @@
-import { createStore, delMany, set, values } from 'idb-keyval';
+import { clear, createStore, delMany, set, values } from 'idb-keyval';
 import type { Histogram, ProcessRequest } from './types';
 
 /**
@@ -66,6 +66,13 @@ export function forget(removed: string[], left: string[]) {
     previewUrls.delete(id);
   }
   void removeSaved(gone);
+}
+
+export async function forgetAll() {
+  steps.clear();
+  for (const url of previewUrls.values()) URL.revokeObjectURL(url);
+  previewUrls.clear();
+  await clear(saved).catch(ignore);
 }
 
 /** The steps that lead to these images, oldest first. */
