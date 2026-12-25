@@ -18,19 +18,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
 
 from . import imaging
+from .catalog import SAMPLES, START_DIR
 from .operations import OPERATIONS, OperationError
 from .store import ImageStore, NewImage, StoredImage
 
 APP_DIR = Path(__file__).resolve().parent
 SAMPLES_DIR = APP_DIR / "samples"
 STATIC_DIR = APP_DIR / "static"
-
-SAMPLES = {
-    "coffee": "Coffee cup",
-    "cat": "Cat, low contrast",
-    "coins": "Coins",
-    "horse": "Horse, binary",
-}
 
 # Images never change once stored, so the browser may keep them.
 CACHE = {"Cache-Control": "private, max-age=86400, immutable"}
@@ -145,21 +139,6 @@ def limits() -> dict[str, int | None]:
     return {"request_files": MAX_REQUEST_FILES}
 
 
-@app.get("/api/operations")
-def list_operations() -> list[dict]:
-    return [operation.describe() for operation in OPERATIONS.values()]
-
-
-@app.get("/api/samples")
-def list_samples() -> list[dict]:
-    return [{"id": key, "name": name} for key, name in SAMPLES.items()]
-
-
-@app.get("/api/samples/{sample_id}/view")
-def view_sample(sample_id: str) -> Response:
-    return Response(_read_sample(sample_id), media_type="image/png")
-
-
 @app.post("/api/samples/{sample_id}", status_code=201)
 def open_sample(sample_id: str) -> dict:
     image = _read_upload(f"{sample_id}.png", _read_sample(sample_id))
@@ -192,11 +171,16 @@ def delete_image(image_id: str) -> None:
 def view_image(
     image_id: str, size: Annotated[int | None, Query(ge=32, le=4096)] = None
 ) -> Response:
+    """All pixels exactly as they are, or a light preview when a size is given."""
+    image = _find(image_id)
     try:
-        data = _find(image_id).view(size)
+        if size is None:
+            data, media_type = imaging.encode(image.pixels, "png"), "image/png"
+        else:
+            data, media_type = image.preview(size)
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
-    return _send(data, "image/png", CACHE)
+    return _send(data, media_type, CACHE)
 
 
 @app.get("/api/images/{image_id}/histogram")
@@ -282,6 +266,8 @@ def process(request: Annotated[Json[ProcessRequest], Form()]) -> dict:
     }
 
 
-# The built interface. Added last so that it does not hide the API routes.
+app.mount("/start", StaticFiles(directory=START_DIR), name="start")
+
+# The built interface. Added last so that it does not hide the other routes.
 if STATIC_DIR.is_dir():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="interface")

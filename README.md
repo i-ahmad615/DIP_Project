@@ -47,16 +47,19 @@ another one with `python run.py --port 8080`.
 ## Online version
 
 The application is also online at **https://image-enhancement-system-psi.vercel.app**.
-Every push to the `main` branch updates it. Two things differ from running it on your
+Every push to the `main` branch updates it. Three things differ from running it on your
 own computer:
 
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
   smaller JPG copy. TIFF files over 4 MB must be converted first.
+- The server sleeps when nobody uses the site, so the first image after a quiet time
+  takes a moment longer. The start page does not wait for it.
 - Several copies of the server can run at the same time, each with its own memory. When
   a copy does not know an image, the browser sends what is needed to make it again.
 
 To put your own copy online, import the repository in Vercel and set the root
-directory to `backend`. No other settings are needed.
+directory to `backend`. No other settings are needed. The server runs in Singapore;
+to move it closer to your users, change `regions` in `backend/vercel.json`.
 
 ## How to use it
 
@@ -95,6 +98,9 @@ Good to know:
 - When an operation uses two images of different sizes, the second is resized to
   match the first.
 - Multiplying two images divides the product by 255, so the result stays in range.
+- Photos on the screen are high-quality JPG previews, which load quickly. Zoom in until
+  single pixels are visible to see the exact values. Techniques, histograms, and saved
+  files always use the exact pixels.
 - In the image information, *Contrast* is the standard deviation of the brightness.
 - Images are limited to 40 MB and 50 megapixels. 16-bit images are converted to 8-bit,
   and transparent areas become white.
@@ -109,10 +115,12 @@ run.py                      starts the application
 backend/
   app/
     main.py                 web routes
+    catalog.py              list of techniques and samples for the start page
     imaging.py              reading, describing, and writing images
     store.py                images held in memory
     operations/             one file per group of techniques
     samples/                sample images
+    start/                  ready-made files for the start page
     static/                 built interface (generated)
   tests/                    tests for the techniques and the routes
   vercel.json               settings for the online version
@@ -126,7 +134,9 @@ frontend/
 
 Each technique is described once, in `backend/app/operations`. The interface
 builds its settings panel from that description, so a new technique needs no
-changes in the frontend.
+changes in the frontend. The interface reads the descriptions from
+`backend/app/start/catalog.json`. `python run.py` writes that file again after a change,
+so start the application once before you commit a new technique.
 
 ## Tests
 

@@ -21,16 +21,13 @@ class StoredImage:
     name: str
     pixels: np.ndarray
     file: imaging.FileInfo | None = None
-    _views: dict[int, bytes] = field(default_factory=dict, repr=False)
+    _previews: dict[int, tuple[bytes, str]] = field(default_factory=dict, repr=False)
 
-    def view(self, longest_side: int | None) -> bytes:
-        """PNG bytes for the browser. Reduced views are kept for reuse."""
-        if longest_side is None or longest_side >= max(self.pixels.shape[:2]):
-            return imaging.encode(self.pixels, "png")
-        if longest_side not in self._views:
-            reduced = imaging.shrink(self.pixels, longest_side)
-            self._views[longest_side] = imaging.encode(reduced, "png")
-        return self._views[longest_side]
+    def preview(self, longest_side: int) -> tuple[bytes, str]:
+        """A light copy for the screen and its media type, kept for reuse."""
+        if longest_side not in self._previews:
+            self._previews[longest_side] = imaging.preview(self.pixels, longest_side)
+        return self._previews[longest_side]
 
     def describe(self) -> dict:
         height, width = self.pixels.shape[:2]

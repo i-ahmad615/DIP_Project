@@ -41,13 +41,19 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send(path, init)).json() as Promise<T>;
 }
 
-/** The most bytes of files that one request may carry, or null for no limit. */
-let requestLimit: number | null = null;
+let limitRequest: Promise<number | null> | null = null;
 
-export async function loadLimit() {
-  const limits = await json<{ request_files: number | null }>('/api/limits');
-  requestLimit = limits.request_files;
-  return requestLimit;
+/** The most bytes of files that one request may carry, or null for no limit. */
+export function requestLimit(): Promise<number | null> {
+  if (!limitRequest) {
+    limitRequest = json<{ request_files: number | null }>('/api/limits').then(
+      (limits) => limits.request_files,
+    );
+    limitRequest.catch(() => {
+      limitRequest = null;
+    });
+  }
+  return limitRequest;
 }
 
 /** Send a request about images. If the server lost them, have them made again. */
@@ -67,7 +73,8 @@ async function sendAbout(
   let history = historyOf(imageIds);
   const uploads = history.filter((step) => 'file' in step);
   const size = uploads.reduce((sum, step) => sum + step.file.size, 0);
-  if (requestLimit !== null && size > requestLimit) {
+  const limit = uploads.length > 0 ? await requestLimit() : null;
+  if (limit !== null && size > limit) {
     // Too much for one request, so the files go first, one at a time.
     for (const step of uploads) {
       const part = new FormData();
@@ -80,15 +87,17 @@ async function sendAbout(
   return send(path, { method: 'POST', body: form });
 }
 
-export const listOperations = () => json<Operation[]>('/api/operations');
-export const listSamples = () => json<Sample[]>('/api/samples');
+/** The techniques and samples. A ready-made file, so it does not wait for Python. */
+export const loadCatalog = () =>
+  json<{ operations: Operation[]; samples: Sample[] }>('/start/catalog.json');
 
 /** Upload a file, or a smaller copy of it when the server cannot take it whole. */
 export async function uploadImage(original: File) {
-  const reduced = requestLimit !== null && original.size > requestLimit;
+  const limit = await requestLimit();
+  const reduced = limit !== null && original.size > limit;
   // Copied into memory, because a phone may take back access to the file.
   const file = reduced
-    ? await fitUpload(original, requestLimit!)
+    ? await fitUpload(original, limit)
     : new File([await original.arrayBuffer()], original.name, { type: original.type });
   const body = new FormData();
   body.append('file', file);
@@ -113,9 +122,9 @@ export async function processImage(request: ProcessRequest) {
   return result;
 }
 
-export const sampleUrl = (id: string) => `/api/samples/${id}/view`;
+export const sampleUrl = (id: string) => `/start/${id}.jpg`;
 
-/** Address of an image for display. Without a size it has all of its pixels. */
+/** Address of a light preview, or of the exact pixels when there is no size. */
 export const viewUrl = (id: string, size?: number) =>
   `/api/images/${id}/view${size ? `?size=${size}` : ''}`;
 

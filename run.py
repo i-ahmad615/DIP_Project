@@ -32,13 +32,17 @@ def main() -> None:
     if not (ROOT / "backend/app/static/index.html").is_file():
         print("The interface is not built yet. See 'Changing the interface' in README.md.")
 
+    sys.path.insert(0, str(ROOT / "backend"))
+    from app import catalog
+
+    catalog.update()
+
     address = f"http://{options.host}:{options.port}"
     print(f"Open {address} in a browser. Press Ctrl+C to stop.")
     if not options.no_browser:
         threading.Timer(1.5, webbrowser.open, [address]).start()
     uvicorn.run(
         "app.main:app",
-        app_dir=str(ROOT / "backend"),
         host=options.host,
         port=options.port,
         log_level="warning",

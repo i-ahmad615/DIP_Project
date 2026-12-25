@@ -3,7 +3,7 @@ import { restoreView, viewUrl } from '../api/client';
 
 interface Props extends Omit<ComponentProps<'img'>, 'src' | 'onError'> {
   imageId: string;
-  /** Longest side in pixels. Without it, the image has all of its pixels. */
+  /** Longest side of a light preview. Without it, the pixels are exact. */
   size?: number;
   /** The image is gone and cannot be made again. */
   onLost?: () => void;

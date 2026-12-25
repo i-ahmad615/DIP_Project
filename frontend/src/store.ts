@@ -123,16 +123,17 @@ export const useStore = create<State & Actions>()(
 
         start: async () => {
           set({ status: 'loading' });
+          // This also wakes the server while the user is still choosing an image.
+          // If it fails, the next upload asks again and reports the problem.
+          api.requestLimit().then(
+            (uploadLimit) => set({ uploadLimit }),
+            () => undefined,
+          );
           try {
-            const [operations, samples, uploadLimit] = await Promise.all([
-              api.listOperations(),
-              api.listSamples(),
-              api.loadLimit(),
-              recall(),
-            ]);
+            const [{ operations, samples }] = await Promise.all([api.loadCatalog(), recall()]);
             const ids = get().entries.map((entry) => entry.image.id);
             const missing = ids.filter((id) => !isKnown(id));
-            set({ operations, samples, uploadLimit, status: 'ready', ...without(get(), missing) });
+            set({ operations, samples, status: 'ready', ...without(get(), missing) });
             if (missing.length > 0) {
               notifications.show({
                 title: 'Some images are gone',

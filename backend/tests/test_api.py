@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from app import imaging, main
+from app import catalog, imaging, main
 from app.operations import OPERATIONS
 from app.store import ImageStore
 
@@ -123,10 +123,24 @@ def test_too_many_bytes(client, monkeypatch, gray):
     assert "larger than" in upload(client, png(gray)).json()["detail"]
 
 
-@pytest.mark.parametrize("sample", main.SAMPLES)
+@pytest.mark.parametrize("sample", catalog.SAMPLES)
 def test_samples(client, sample):
-    assert client.get(f"/api/samples/{sample}/view").status_code == 200
+    assert client.get(f"/start/{sample}.jpg").status_code == 200
     assert client.post(f"/api/samples/{sample}").status_code == 201
+
+
+def test_ready_made_catalog_is_current(client):
+    assert catalog.is_current(), "Run 'python run.py' once to write catalog.json again."
+    assert len(client.get("/start/catalog.json").json()["operations"]) == len(OPERATIONS)
+
+
+def test_changed_catalog_is_written_again(monkeypatch, tmp_path):
+    monkeypatch.setattr(catalog, "CATALOG_FILE", tmp_path / "catalog.json")
+    assert not catalog.is_current()
+    catalog.update()
+    assert catalog.is_current()
+    monkeypatch.setitem(catalog.SAMPLES, "new", "New sample")
+    assert not catalog.is_current()
 
 
 def test_unknown_sample(client):
@@ -138,7 +152,7 @@ def test_unknown_sample(client):
 
 def test_conditions_refer_to_existing_settings(client):
     """The settings panel hides and shows controls based on these conditions."""
-    for operation in client.get("/api/operations").json():
+    for operation in client.get("/start/catalog.json").json()["operations"]:
         allowed = {
             param["name"]: [option["value"] for option in param["options"]]
             if param["kind"] == "choice"
@@ -219,6 +233,24 @@ def test_reduced_view(client):
     image_id = upload_id(client, np.zeros((100, 400), np.uint8))
     assert decode(client.get(f"/api/images/{image_id}/view?size=200")).shape == (50, 200)
     assert decode(client.get(f"/api/images/{image_id}/view?size=1000")).shape == (100, 400)
+
+
+def test_previews_of_photos_are_light_and_look_the_same(client):
+    image_id = client.post("/api/samples/coffee").json()["id"]
+    exact = client.get(f"/api/images/{image_id}/view")
+    preview = client.get(f"/api/images/{image_id}/view?size=1600")
+    assert exact.headers["content-type"] == "image/png"
+    assert preview.headers["content-type"] == "image/jpeg"
+    assert len(preview.content) < len(exact.content) / 3
+    assert cv2.PSNR(decode(preview), decode(exact)) > 35
+
+
+def test_previews_of_binary_images_are_exact(client):
+    image_id = client.post("/api/samples/horse").json()["id"]
+    exact = client.get(f"/api/images/{image_id}/view")
+    preview = client.get(f"/api/images/{image_id}/view?size=1600")
+    assert preview.headers["content-type"] == "image/png"
+    assert np.array_equal(decode(preview), decode(exact))
 
 
 @pytest.mark.parametrize("file_format", imaging.SAVE_FORMATS)

@@ -1,0 +1,1085 @@
+{
+  "operations": [
+    {
+      "id": "grayscale",
+      "group": "Convert",
+      "name": "Grayscale",
+      "summary": "Combines the red, green, and blue values into one brightness value.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "method",
+          "label": "Method",
+          "default": "weighted",
+          "options": [
+            {
+              "value": "weighted",
+              "label": "Weighted"
+            },
+            {
+              "value": "average",
+              "label": "Average"
+            }
+          ],
+          "help": "Weighted uses 0.299 R + 0.587 G + 0.114 B, close to how the eye sees brightness.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "binary",
+      "group": "Convert",
+      "name": "Binary",
+      "summary": "Turns every pixel black or white, depending on its brightness.",
+      "params": [
+        {
+          "kind": "slider",
+          "name": "threshold",
+          "label": "Threshold",
+          "default": 127,
+          "min": 0,
+          "max": 254,
+          "step": 1,
+          "unit": "",
+          "help": "Pixels brighter than this become white.",
+          "when": []
+        },
+        {
+          "kind": "switch",
+          "name": "invert",
+          "label": "Swap black and white",
+          "default": false,
+          "help": "",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "rgb_channels",
+      "group": "Channels",
+      "name": "RGB channels",
+      "summary": "Extracts the red, green, and blue parts as three separate images.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "display",
+          "label": "Show channels in",
+          "default": "color",
+          "options": [
+            {
+              "value": "color",
+              "label": "Color"
+            },
+            {
+              "value": "gray",
+              "label": "Grayscale"
+            }
+          ],
+          "help": "Grayscale makes it easier to compare how bright each channel is.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "side"
+    },
+    {
+      "id": "mirror",
+      "group": "Geometry",
+      "name": "Mirror",
+      "summary": "Flips the image left to right, top to bottom, or both ways.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "direction",
+          "label": "Direction",
+          "default": "horizontal",
+          "options": [
+            {
+              "value": "horizontal",
+              "label": "Horizontal"
+            },
+            {
+              "value": "vertical",
+              "label": "Vertical"
+            },
+            {
+              "value": "both",
+              "label": "Both"
+            }
+          ],
+          "help": "Both gives two separate results.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "side"
+    },
+    {
+      "id": "resize",
+      "group": "Geometry",
+      "name": "Resize",
+      "summary": "Changes the pixel dimensions. Interpolation decides how new pixels are filled.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "method",
+          "label": "Interpolation",
+          "default": "bilinear",
+          "options": [
+            {
+              "value": "nearest",
+              "label": "Nearest neighbor"
+            },
+            {
+              "value": "bilinear",
+              "label": "Bilinear"
+            },
+            {
+              "value": "bicubic",
+              "label": "Bicubic"
+            },
+            {
+              "value": "all",
+              "label": "Compare all three"
+            }
+          ],
+          "help": "Zoom in on the result to see the difference.",
+          "when": []
+        },
+        {
+          "kind": "choice",
+          "name": "size_by",
+          "label": "Set size by",
+          "default": "scale",
+          "options": [
+            {
+              "value": "scale",
+              "label": "Percent"
+            },
+            {
+              "value": "pixels",
+              "label": "Pixels"
+            }
+          ],
+          "help": "",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "scale",
+          "label": "Scale",
+          "default": 200,
+          "min": 5,
+          "max": 400,
+          "step": 5,
+          "unit": "%",
+          "help": "",
+          "when": [
+            {
+              "param": "size_by",
+              "values": [
+                "scale"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "number",
+          "name": "width",
+          "label": "Width",
+          "default": 800,
+          "min": 1,
+          "max": 10000,
+          "step": 1,
+          "unit": "px",
+          "help": "",
+          "when": [
+            {
+              "param": "size_by",
+              "values": [
+                "pixels"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "switch",
+          "name": "keep_ratio",
+          "label": "Keep proportions",
+          "default": true,
+          "help": "Works out the height from the width.",
+          "when": [
+            {
+              "param": "size_by",
+              "values": [
+                "pixels"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "number",
+          "name": "height",
+          "label": "Height",
+          "default": 600,
+          "min": 1,
+          "max": 10000,
+          "step": 1,
+          "unit": "px",
+          "help": "",
+          "when": [
+            {
+              "param": "size_by",
+              "values": [
+                "pixels"
+              ]
+            },
+            {
+              "param": "keep_ratio",
+              "values": [
+                false
+              ]
+            }
+          ]
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "side"
+    },
+    {
+      "id": "contrast_stretching",
+      "group": "Enhance",
+      "name": "Contrast stretching",
+      "summary": "Spreads the brightness range of the image over the full 0–255 scale.",
+      "params": [
+        {
+          "kind": "slider",
+          "name": "clip",
+          "label": "Ignore extremes",
+          "default": 1,
+          "min": 0,
+          "max": 10,
+          "step": 0.5,
+          "unit": "%",
+          "help": "Leaves out the darkest and brightest pixels when finding the range. 0 uses the exact minimum and maximum.",
+          "when": []
+        },
+        {
+          "kind": "choice",
+          "name": "color",
+          "label": "Color channels",
+          "default": "together",
+          "options": [
+            {
+              "value": "together",
+              "label": "Together"
+            },
+            {
+              "value": "separate",
+              "label": "Separately"
+            }
+          ],
+          "help": "Together keeps the colors natural. Has no effect on grayscale images.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "histogram_equalization",
+      "group": "Enhance",
+      "name": "Histogram equalization",
+      "summary": "Redistributes brightness so that all levels are used more evenly.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "color",
+          "label": "Apply to",
+          "default": "brightness",
+          "options": [
+            {
+              "value": "brightness",
+              "label": "Brightness only"
+            },
+            {
+              "value": "separate",
+              "label": "Each channel"
+            }
+          ],
+          "help": "Brightness only avoids color shifts. Has no effect on grayscale images.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "mean_filter",
+      "group": "Smooth",
+      "name": "Mean filter",
+      "summary": "Replaces each pixel with the average of its neighborhood.",
+      "params": [
+        {
+          "kind": "slider",
+          "name": "size",
+          "label": "Kernel size",
+          "default": 5,
+          "min": 3,
+          "max": 31,
+          "step": 2,
+          "unit": "px",
+          "help": "A larger kernel removes more noise and more detail.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "gaussian_filter",
+      "group": "Smooth",
+      "name": "Gaussian filter",
+      "summary": "Averages the neighborhood with more weight on nearby pixels.",
+      "params": [
+        {
+          "kind": "slider",
+          "name": "size",
+          "label": "Kernel size",
+          "default": 5,
+          "min": 3,
+          "max": 31,
+          "step": 2,
+          "unit": "px",
+          "help": "A larger kernel removes more noise and more detail.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "sigma",
+          "label": "Sigma",
+          "default": 0,
+          "min": 0,
+          "max": 10,
+          "step": 0.1,
+          "unit": "",
+          "help": "Spread of the weights. 0 works it out from the kernel size.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "laplacian",
+      "group": "Sharpen",
+      "name": "Laplacian filter",
+      "summary": "Finds rapid brightness changes and uses them to sharpen edges.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "neighbors",
+          "label": "Kernel",
+          "default": "4",
+          "options": [
+            {
+              "value": "4",
+              "label": "4 neighbors"
+            },
+            {
+              "value": "8",
+              "label": "8 neighbors"
+            }
+          ],
+          "help": "8 neighbors also includes the diagonals, so it sharpens more.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "strength",
+          "label": "Strength",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 3,
+          "step": 0.1,
+          "unit": "",
+          "help": "",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "high_pass",
+      "group": "Sharpen",
+      "name": "High-pass filter",
+      "summary": "Keeps fine detail by removing the local average, then adds it back.",
+      "params": [
+        {
+          "kind": "slider",
+          "name": "size",
+          "label": "Kernel size",
+          "default": 5,
+          "min": 3,
+          "max": 31,
+          "step": 2,
+          "unit": "px",
+          "help": "A larger kernel brings out broader detail.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "strength",
+          "label": "Strength",
+          "default": 1,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.1,
+          "unit": "",
+          "help": "",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "sobel",
+      "group": "Edges",
+      "name": "Sobel",
+      "summary": "Measures brightness change, with extra weight on the center row or column.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "direction",
+          "label": "Gradient",
+          "default": "combined",
+          "options": [
+            {
+              "value": "combined",
+              "label": "Combined"
+            },
+            {
+              "value": "x",
+              "label": "X (vertical edges)"
+            },
+            {
+              "value": "y",
+              "label": "Y (horizontal edges)"
+            },
+            {
+              "value": "all",
+              "label": "All three"
+            }
+          ],
+          "help": "",
+          "when": []
+        },
+        {
+          "kind": "choice",
+          "name": "size",
+          "label": "Kernel size",
+          "default": "3",
+          "options": [
+            {
+              "value": "3",
+              "label": "3 × 3"
+            },
+            {
+              "value": "5",
+              "label": "5 × 5"
+            },
+            {
+              "value": "7",
+              "label": "7 × 7"
+            }
+          ],
+          "help": "Larger kernels are less sensitive to noise but give thicker edges.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "prewitt",
+      "group": "Edges",
+      "name": "Prewitt",
+      "summary": "Measures brightness change with equal weight on every row or column.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "direction",
+          "label": "Gradient",
+          "default": "combined",
+          "options": [
+            {
+              "value": "combined",
+              "label": "Combined"
+            },
+            {
+              "value": "x",
+              "label": "X (vertical edges)"
+            },
+            {
+              "value": "y",
+              "label": "Y (horizontal edges)"
+            },
+            {
+              "value": "all",
+              "label": "All three"
+            }
+          ],
+          "help": "",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "canny",
+      "group": "Edges",
+      "name": "Canny",
+      "summary": "Smooths, finds gradients, thins them, and keeps connected edges only.",
+      "params": [
+        {
+          "kind": "slider",
+          "name": "low",
+          "label": "Low threshold",
+          "default": 50,
+          "min": 0,
+          "max": 500,
+          "step": 5,
+          "unit": "",
+          "help": "Weaker edges below this are dropped.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "high",
+          "label": "High threshold",
+          "default": 150,
+          "min": 5,
+          "max": 500,
+          "step": 5,
+          "unit": "",
+          "help": "Edges above this are always kept.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "sigma",
+          "label": "Smoothing (sigma)",
+          "default": 1,
+          "min": 0,
+          "max": 5,
+          "step": 0.1,
+          "unit": "",
+          "help": "Gaussian smoothing before detection. 0 turns it off.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "threshold",
+      "group": "Threshold",
+      "name": "Foreground separation",
+      "summary": "Splits the image into foreground and background by brightness.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "method",
+          "label": "Method",
+          "default": "otsu",
+          "options": [
+            {
+              "value": "otsu",
+              "label": "Otsu (automatic)"
+            },
+            {
+              "value": "manual",
+              "label": "Manual"
+            },
+            {
+              "value": "adaptive_mean",
+              "label": "Adaptive mean"
+            },
+            {
+              "value": "adaptive_gaussian",
+              "label": "Adaptive Gaussian"
+            }
+          ],
+          "help": "Adaptive methods set a threshold for each area, which helps with uneven lighting.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "threshold",
+          "label": "Threshold",
+          "default": 127,
+          "min": 0,
+          "max": 254,
+          "step": 1,
+          "unit": "",
+          "help": "",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "manual"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "slider",
+          "name": "block",
+          "label": "Area size",
+          "default": 35,
+          "min": 3,
+          "max": 151,
+          "step": 2,
+          "unit": "px",
+          "help": "",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "adaptive_mean",
+                "adaptive_gaussian"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "slider",
+          "name": "offset",
+          "label": "Offset",
+          "default": 5,
+          "min": -30,
+          "max": 30,
+          "step": 1,
+          "unit": "",
+          "help": "Subtracted from the local average to get the threshold.",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "adaptive_mean",
+                "adaptive_gaussian"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "choice",
+          "name": "foreground",
+          "label": "Foreground is",
+          "default": "bright",
+          "options": [
+            {
+              "value": "bright",
+              "label": "Brighter"
+            },
+            {
+              "value": "dark",
+              "label": "Darker"
+            }
+          ],
+          "help": "Whether the objects are brighter or darker than their surroundings.",
+          "when": []
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "add",
+      "group": "Arithmetic",
+      "name": "Addition",
+      "summary": "Adds pixel values. Sums above 255 become white.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "operand",
+          "label": "Second operand",
+          "default": "image",
+          "options": [
+            {
+              "value": "image",
+              "label": "Another image"
+            },
+            {
+              "value": "constant",
+              "label": "Constant"
+            }
+          ],
+          "help": "",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "constant",
+          "label": "Constant",
+          "default": 50,
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": "",
+          "help": "Adding a constant brightens the image.",
+          "when": [
+            {
+              "param": "operand",
+              "values": [
+                "constant"
+              ]
+            }
+          ]
+        }
+      ],
+      "second_image": true,
+      "second_image_when": [
+        {
+          "param": "operand",
+          "values": [
+            "image"
+          ]
+        }
+      ],
+      "view": "slider"
+    },
+    {
+      "id": "subtract",
+      "group": "Arithmetic",
+      "name": "Subtraction",
+      "summary": "Subtracts pixel values. Results below 0 become black.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "operand",
+          "label": "Second operand",
+          "default": "image",
+          "options": [
+            {
+              "value": "image",
+              "label": "Another image"
+            },
+            {
+              "value": "constant",
+              "label": "Constant"
+            }
+          ],
+          "help": "",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "constant",
+          "label": "Constant",
+          "default": 50,
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": "",
+          "help": "Subtracting a constant darkens the image.",
+          "when": [
+            {
+              "param": "operand",
+              "values": [
+                "constant"
+              ]
+            }
+          ]
+        }
+      ],
+      "second_image": true,
+      "second_image_when": [
+        {
+          "param": "operand",
+          "values": [
+            "image"
+          ]
+        }
+      ],
+      "view": "slider"
+    },
+    {
+      "id": "multiply",
+      "group": "Arithmetic",
+      "name": "Multiplication",
+      "summary": "Multiplies pixel values. Useful for masks and for scaling brightness.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "operand",
+          "label": "Second operand",
+          "default": "image",
+          "options": [
+            {
+              "value": "image",
+              "label": "Another image"
+            },
+            {
+              "value": "constant",
+              "label": "Constant"
+            }
+          ],
+          "help": "",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "factor",
+          "label": "Factor",
+          "default": 1.5,
+          "min": 0,
+          "max": 4,
+          "step": 0.1,
+          "unit": "",
+          "help": "Above 1 raises brightness and contrast. Below 1 lowers them.",
+          "when": [
+            {
+              "param": "operand",
+              "values": [
+                "constant"
+              ]
+            }
+          ]
+        }
+      ],
+      "second_image": true,
+      "second_image_when": [
+        {
+          "param": "operand",
+          "values": [
+            "image"
+          ]
+        }
+      ],
+      "view": "slider"
+    },
+    {
+      "id": "and",
+      "group": "Logical",
+      "name": "AND",
+      "summary": "White only where both images are white.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "method",
+          "label": "Convert to binary with",
+          "default": "otsu",
+          "options": [
+            {
+              "value": "otsu",
+              "label": "Otsu (automatic)"
+            },
+            {
+              "value": "manual",
+              "label": "Manual threshold"
+            }
+          ],
+          "help": "Logical operations work on black and white pixels, so images are converted first.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "threshold",
+          "label": "First image threshold",
+          "default": 127,
+          "min": 0,
+          "max": 254,
+          "step": 1,
+          "unit": "",
+          "help": "",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "manual"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "slider",
+          "name": "second_threshold",
+          "label": "Second image threshold",
+          "default": 127,
+          "min": 0,
+          "max": 254,
+          "step": 1,
+          "unit": "",
+          "help": "",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "manual"
+              ]
+            }
+          ]
+        }
+      ],
+      "second_image": true,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "or",
+      "group": "Logical",
+      "name": "OR",
+      "summary": "White where at least one of the images is white.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "method",
+          "label": "Convert to binary with",
+          "default": "otsu",
+          "options": [
+            {
+              "value": "otsu",
+              "label": "Otsu (automatic)"
+            },
+            {
+              "value": "manual",
+              "label": "Manual threshold"
+            }
+          ],
+          "help": "Logical operations work on black and white pixels, so images are converted first.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "threshold",
+          "label": "First image threshold",
+          "default": 127,
+          "min": 0,
+          "max": 254,
+          "step": 1,
+          "unit": "",
+          "help": "",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "manual"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "slider",
+          "name": "second_threshold",
+          "label": "Second image threshold",
+          "default": 127,
+          "min": 0,
+          "max": 254,
+          "step": 1,
+          "unit": "",
+          "help": "",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "manual"
+              ]
+            }
+          ]
+        }
+      ],
+      "second_image": true,
+      "second_image_when": [],
+      "view": "slider"
+    },
+    {
+      "id": "not",
+      "group": "Logical",
+      "name": "NOT",
+      "summary": "Swaps black and white.",
+      "params": [
+        {
+          "kind": "choice",
+          "name": "method",
+          "label": "Convert to binary with",
+          "default": "otsu",
+          "options": [
+            {
+              "value": "otsu",
+              "label": "Otsu (automatic)"
+            },
+            {
+              "value": "manual",
+              "label": "Manual threshold"
+            }
+          ],
+          "help": "Logical operations work on black and white pixels, so images are converted first.",
+          "when": []
+        },
+        {
+          "kind": "slider",
+          "name": "threshold",
+          "label": "Threshold",
+          "default": 127,
+          "min": 0,
+          "max": 254,
+          "step": 1,
+          "unit": "",
+          "help": "",
+          "when": [
+            {
+              "param": "method",
+              "values": [
+                "manual"
+              ]
+            }
+          ]
+        }
+      ],
+      "second_image": false,
+      "second_image_when": [],
+      "view": "slider"
+    }
+  ],
+  "samples": [
+    {
+      "id": "coffee",
+      "name": "Coffee cup"
+    },
+    {
+      "id": "cat",
+      "name": "Cat, low contrast"
+    },
+    {
+      "id": "coins",
+      "name": "Coins"
+    },
+    {
+      "id": "horse",
+      "name": "Horse, binary"
+    }
+  ]
+}

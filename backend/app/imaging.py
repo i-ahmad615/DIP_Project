@@ -203,6 +203,23 @@ def shrink(pixels: np.ndarray, longest_side: int) -> np.ndarray:
     return cv2.resize(pixels, size, interpolation=cv2.INTER_AREA)
 
 
+def preview(pixels: np.ndarray, longest_side: int) -> tuple[bytes, str]:
+    """A light copy for the screen, with its media type.
+
+    A photo is several times smaller as a high-quality JPG than as a PNG. Binary
+    images stay PNG, because JPG would blur their edges and save nothing.
+    """
+    reduced = shrink(pixels, longest_side)
+    if color_mode(pixels) == "Binary":
+        return encode(reduced, "png"), "image/png"
+    options = [
+        cv2.IMWRITE_JPEG_QUALITY, 92,
+        # Keep the color of every pixel, which JPG otherwise shares between four.
+        cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444,
+    ]  # fmt: skip
+    return cv2.imencode(".jpg", reduced, options)[1].tobytes(), "image/jpeg"
+
+
 def encode(pixels: np.ndarray, file_format: str, quality: int = 95) -> bytes:
     if file_format not in SAVE_FORMATS:
         raise ImageError("Choose PNG, JPG, BMP, or TIFF.")

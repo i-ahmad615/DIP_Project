@@ -5,7 +5,10 @@ import classes from './ImagePane.module.css';
 import { ServerImage } from './ServerImage';
 import { useSize, type ZoomControl } from './useZoom';
 
-const PREVIEW_SIZE = 1600;
+/** Longest sides of the previews, lightest first. */
+const PREVIEW_SIZES = [1600, 4096];
+/** From this scale on, single pixels can be seen. */
+const PIXELS_VISIBLE = 1.6;
 
 interface Props {
   entry: Entry;
@@ -54,10 +57,14 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
   const width = image.width * pixelScale;
   const height = image.height * pixelScale;
 
-  // Load all pixels only when the reduced preview is no longer sharp enough.
+  // Load the lightest preview that is sharp enough, and the exact pixels only
+  // when they are enlarged so much that they can be told apart.
   const longest = Math.max(image.width, image.height);
   const shown = Math.max(width, height) * window.devicePixelRatio;
-  const reduced = longest > PREVIEW_SIZE && shown <= PREVIEW_SIZE * 1.25;
+  const pixelated = pixelScale > PIXELS_VISIBLE;
+  const previewSize = pixelated
+    ? undefined
+    : PREVIEW_SIZES.find((side) => longest <= side || shown <= side * 1.25);
 
   const [loaded, setLoaded] = useState('');
   const [lost, setLost] = useState('');
@@ -77,7 +84,7 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
         <ServerImage
           className={classes.image}
           imageId={image.id}
-          size={reduced ? PREVIEW_SIZE : undefined}
+          size={previewSize}
           alt={`${entry.title}${entry.detail ? `, ${entry.detail}` : ''}`}
           draggable={false}
           onLoad={() => setLoaded(image.id)}
@@ -87,7 +94,7 @@ export function ImagePane({ entry, zoom, label, labelSide = 'left' }: Props) {
             height,
             transform: `translate(calc(-50% + ${zoom.x}px), calc(-50% + ${zoom.y}px))`,
             // Show enlarged pixels as they are instead of blurring them.
-            imageRendering: pixelScale > 1.6 ? 'pixelated' : 'auto',
+            imageRendering: pixelated ? 'pixelated' : 'auto',
           }}
         />
       )}
