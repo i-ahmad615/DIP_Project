@@ -82,6 +82,7 @@ OPERATIONS = [
         name="Resize",
         summary="Changes the pixel dimensions. Interpolation decides how new pixels are filled.",
         run=resize,
+        can_enlarge=True,
         view="side",
         params=(
             Choice(

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import warnings
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -17,6 +18,10 @@ from PIL import Image
 
 MAX_UPLOAD_BYTES = 40 * 1024 * 1024
 MAX_PIXELS = 50_000_000
+
+# Pixels that are calculated at a time. Decimal numbers take four to eight times the memory
+# of the image, so a whole large image would not fit into the memory of a small server.
+BAND = 1_000_000
 
 READABLE_FORMATS = {"JPEG", "MPO", "PNG", "BMP", "TIFF", "WEBP"}
 GRAY_MODES = {"1", "L", "LA", "I", "F"}
@@ -28,6 +33,35 @@ SAVE_FORMATS = {
     "bmp": (".bmp", "image/bmp"),
     "tiff": (".tiff", "image/tiff"),
 }
+
+
+def in_bands(
+    image: np.ndarray, margin: int, work: Callable[[np.ndarray], Sequence[np.ndarray]]
+) -> list[np.ndarray]:
+    """Run ``work`` on some rows at a time, and put its results together again.
+
+    ``margin`` is how many rows above and below a pixel are needed for its result.
+    """
+    height, width = image.shape[:2]
+    step = max(1, BAND // width)
+    whole: list[np.ndarray] = []
+    for top in range(0, height, step):
+        first, last = max(0, top - margin), min(height, top + step + margin)
+        for index, part in enumerate(work(image[first:last])):
+            if top == 0:
+                whole.append(np.empty((height, *part.shape[1:]), part.dtype))
+            rows = part[top - first : top - first + step]
+            whole[index][top : top + len(rows)] = rows
+    return whole
+
+
+def count_levels(pixels: np.ndarray) -> np.ndarray:
+    """How many values there are of each of the 256 levels."""
+    counts = np.zeros(256, np.int64)
+    step = max(1, BAND // pixels.shape[1])
+    for top in range(0, len(pixels), step):
+        counts += np.bincount(pixels[top : top + step].ravel(), minlength=256)
+    return counts
 
 
 class ImageError(ValueError):
@@ -43,6 +77,19 @@ class FileInfo:
     channels: int
     bit_depth: int
     dpi: tuple[int, int] | None
+
+
+def memory_to_read(data: bytes) -> int:
+    """The most bytes that decoding this file can take. A small file can hold a large image."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as image:
+                width, height = image.size
+    except Exception:
+        return 0  # Reading it will tell what is wrong.
+    # Up to four channels of two bytes each, and then three channels of one byte.
+    return min(width * height, MAX_PIXELS) * (4 * 2 + 3)
 
 
 def read_image(data: bytes) -> tuple[np.ndarray, FileInfo]:
@@ -69,7 +116,7 @@ def read_image(data: bytes) -> tuple[np.ndarray, FileInfo]:
     if pixels is None:
         raise ImageError("The file is damaged or is not a supported image.")
 
-    return _flatten_alpha(_to_8_bit(pixels)), header
+    return _simplify(pixels), header
 
 
 def _read_header(data: bytes) -> tuple[FileInfo, bool]:
@@ -129,16 +176,34 @@ def _clean_dpi(value: object) -> tuple[int, int] | None:
     return (x, y) if x > 1 and y > 1 else None
 
 
-def _to_8_bit(pixels: np.ndarray) -> np.ndarray:
-    if pixels.dtype == np.uint8:
+def _simplify(pixels: np.ndarray) -> np.ndarray:
+    """Convert to 8 bits without transparency."""
+    opaque = pixels.ndim == 2 or pixels.shape[2] == 3
+    if pixels.dtype == np.uint8 and opaque:
         return pixels
+    to_8_bit = _converter(pixels)
+    return in_bands(pixels, 0, lambda rows: [_flatten_alpha(to_8_bit(rows))])[0]
+
+
+def _converter(pixels: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """What turns rows of these pixels into 8 bits."""
+    if pixels.dtype == np.uint8:
+        return lambda rows: rows
     if pixels.dtype == np.uint16:
-        return np.round(pixels / 257.0).astype(np.uint8)
-    values = np.nan_to_num(pixels.astype(np.float64))
-    low, high = float(values.min()), float(values.max())
+        return lambda rows: np.round(rows / 257.0).astype(np.uint8)
+
+    def exact(rows: np.ndarray) -> np.ndarray:
+        return np.nan_to_num(rows.astype(np.float64))
+
+    # The levels of these images have no fixed range, so the darkest becomes 0.
+    step = max(1, BAND // pixels.shape[1])
+    low, high = float("inf"), float("-inf")
+    for top in range(0, len(pixels), step):
+        values = exact(pixels[top : top + step])
+        low, high = min(low, float(values.min())), max(high, float(values.max()))
     if high <= low:
-        return np.zeros(pixels.shape, np.uint8)
-    return np.round((values - low) * 255.0 / (high - low)).astype(np.uint8)
+        return lambda rows: np.zeros(rows.shape, np.uint8)
+    return lambda rows: np.round((exact(rows) - low) * 255.0 / (high - low)).astype(np.uint8)
 
 
 def _flatten_alpha(pixels: np.ndarray) -> np.ndarray:
@@ -184,7 +249,7 @@ def histogram(pixels: np.ndarray) -> dict[str, list[int]]:
     """Pixel counts for each of the 256 levels, for brightness and each channel."""
 
     def count(plane: np.ndarray) -> list[int]:
-        return np.bincount(plane.ravel(), minlength=256).tolist()
+        return count_levels(plane).tolist()
 
     result = {"gray": count(to_gray(pixels))}
     if pixels.ndim == 3:

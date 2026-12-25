@@ -232,8 +232,11 @@ def test_histogram_counts_every_pixel(client, color, gray):
 
 def test_reduced_view(client):
     image_id = upload_id(client, np.zeros((100, 400), np.uint8))
-    assert decode(client.get(f"/api/images/{image_id}/view?size=200")).shape == (50, 200)
-    assert decode(client.get(f"/api/images/{image_id}/view?size=1000")).shape == (100, 400)
+    assert decode(client.get(f"/api/images/{image_id}/view?size=160")).shape == (40, 160)
+    assert decode(client.get(f"/api/images/{image_id}/view?size=1600")).shape == (100, 400)
+    # The server keeps every size, so there are only those that the interface uses.
+    for size in "161", "0", "-160", "99999", "1e3", "x":
+        assert client.get(f"/api/images/{image_id}/view?size={size}").status_code == 422
 
 
 def test_previews_of_photos_are_light_and_look_the_same(client):
@@ -341,11 +344,31 @@ def test_other_images_cannot_be_listed(client, gray):
 
 
 def test_unused_images_are_dropped_first(client, monkeypatch, gray):
-    monkeypatch.setattr(main, "store", ImageStore(gray.nbytes * 2))
     first, second = upload_id(client, gray), upload_id(client, gray)
+    size = main.store.get(second).memory
+    monkeypatch.setattr(main.store, "_limit", round(2.5 * size))
     client.get(f"/api/images/{first}/view")
     third = upload_id(client, gray)
     assert available(client, first, second, third) == [first, third]
+
+
+def test_previews_count_as_memory(client, monkeypatch):
+    noise = np.random.default_rng(1).integers(0, 255, (500, 700), np.uint8)
+    first, second = upload_id(client, noise), upload_id(client, noise)
+    image = main.store.get(second)
+    before = image.memory
+    assert before > image.pixels.nbytes
+    monkeypatch.setattr(main.store, "_limit", 2 * before)
+    assert client.get(f"/api/images/{second}/view?size=4096").status_code == 200
+    assert image.memory > before
+    assert available(client, first, second) == [second]
+
+
+def test_the_number_of_steps_is_limited(client):
+    step = {"image_ids": ["0" * 32], "sample": "coins"}
+    for count, status in (main.MAX_STEPS, 204), (main.MAX_STEPS + 1, 422):
+        form = {"history": json.dumps({"steps": [step] * count})}
+        assert client.post("/api/restore", data=form).status_code == status
 
 
 # --- Restoring images on another copy of the server --------------------------

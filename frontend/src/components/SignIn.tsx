@@ -61,7 +61,12 @@ export function SignIn() {
   // Also wakes the server up while the person is still typing.
   useEffect(() => {
     currentSession().then(
-      ({ accounts, emails }) => useSession.setState({ hasAccounts: accounts, hasEmails: emails }),
+      (session) =>
+        useSession.setState({
+          hasAccounts: session.accounts,
+          hasEmails: session.emails,
+          ...(session.accounts && { idleMinutes: session.idle_minutes }),
+        }),
       () => undefined,
     );
   }, []);
@@ -156,6 +161,9 @@ export function SignIn() {
           {step === 'code' && sent && (
             <>
               <CodeForm sent={sent} onSent={remember} onDone={() => sessionStorage.removeItem(STORAGE)} />
+              {sent.purpose === 'reset' && (
+                <LinkLine text="No email from us?" action="Contact admin" onClick={contact} />
+              )}
               <LinkLine action="Back to login" onClick={cancel} />
             </>
           )}

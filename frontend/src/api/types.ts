@@ -1,4 +1,32 @@
 /** An account. The server never sends passwords. */
+/** The person who is logged in, if any, and what the login page has to know. */
+export type SessionInfo =
+  | { accounts: false; emails: false; user: null }
+  | { accounts: true; emails: boolean; idle_minutes: number; user: null; seconds_left: null }
+  | { accounts: true; emails: boolean; idle_minutes: number; user: User; seconds_left: number };
+
+export type ActivityGroup = 'logins' | 'signups' | 'users' | 'images';
+
+/** One line of the activity log. */
+export interface Activity {
+  id: string;
+  /** Milliseconds, as in JavaScript. */
+  time: number;
+  kind: string;
+  /** Who did it. Empty when the name that was typed in does not exist. */
+  person: string;
+  target: string;
+  detail: string;
+  address: string;
+  browser: string;
+}
+
+export interface ActivityPage {
+  total: number;
+  page: number;
+  entries: Activity[];
+}
+
 export interface User {
   id: number;
   username: string;

@@ -1,5 +1,8 @@
 """Signing up, and choosing a new password, with codes that are sent by email."""
 
+import base64
+import hashlib
+import itertools
 import json
 import re
 import smtplib
@@ -11,13 +14,13 @@ import pytest
 
 from app import accounts as accounts_module
 from app import codes as codes_module
-from app import mail, main
+from app import mail, main, passwords, robots
 from app.accounts import AccountError, Accounts, roll_number
 from app.codes import TRIES, Codes
 from app.database import LocalDatabase
 
 from .test_accounts import (  # noqa: F401
-    PASSWORD, accounts, add, blob_store, no_waiting, server, server_copy, sign_in,
+    PASSWORD, accounts, add, blob_store, clock, fresh, server, server_copy, sign_in,
 )  # fmt: skip
 
 ROLL, EMAIL = "Fa-23/BSCS/001", "student1@lgu.edu.pk"
@@ -41,16 +44,35 @@ class Mailbox:
 def mailbox(monkeypatch) -> Mailbox:
     box = Mailbox()
     monkeypatch.setattr(main, "codes", Codes())
+    monkeypatch.setattr(robots, "BITS", 3)
     monkeypatch.setattr(mail, "is_set_up", lambda: True)
     monkeypatch.setattr(mail, "send", box.send)
     return box
 
 
+def solve(client) -> dict:
+    """What the browser does after a click on "I'm not a robot"."""
+    asked = client.get("/api/puzzle").json()
+    puzzle, answers = asked.get("puzzle", ""), []
+    for number in range(asked.get("count", 0)):
+        for answer in itertools.count():
+            digest = hashlib.sha256(f"{puzzle}.{number}.{answer}".encode()).digest()
+            if not int.from_bytes(digest) >> (256 - asked["bits"]):
+                answers.append(answer)
+                break
+    return {"puzzle": puzzle, "answers": answers}
+
+
 def sign_up(client, username=ROLL, email=EMAIL):
-    return client.post("/api/signup", json={"username": username, "email": email})
+    details = {"username": username, "email": email, "proof": solve(client)}
+    return client.post("/api/signup", json=details)
 
 
-def confirm(client, path, ticket, code, password="secret 1"):
+def forget(client, name):
+    return client.post("/api/reset", json={"username": name, "proof": solve(client)})
+
+
+def confirm(client, path, ticket, code, password="secret 11"):
     details = {"ticket": ticket, "code": code, "password": password}
     return client.post(f"/api/{path}/confirm", json=details)
 
@@ -72,12 +94,12 @@ def test_sign_up(server, mailbox):
     assert asked.status_code == 202 and asked.json()["username"] == ROLL
     assert [to for to, _, _ in mailbox.emails] == [EMAIL]
     assert mailbox.code not in asked.text
-    assert sign_in(server, ROLL, "secret 1").status_code == 403
+    assert sign_in(server, ROLL, "secret 11").status_code == 403
 
     ticket = asked.json()["ticket"]
     refused = confirm(server, "signup", ticket, wrong(mailbox.code))
     assert refused.status_code == 422
-    assert refused.json()["detail"] == "This code is not correct."
+    assert "not correct" in refused.json()["detail"]
     assert server.post("/api/samples/coins").status_code == 401
 
     joined = confirm(server, "signup", ticket, f" {mailbox.code[:3]} {mailbox.code[3:]} ")
@@ -91,8 +113,8 @@ def test_sign_up(server, mailbox):
 @pytest.mark.parametrize("name", [ROLL, "fa-2023/bscs/1", "FA23-BSCS-001", " STUDENT1@lgu.edu.pk"])
 def test_log_in_with_roll_number_or_email(server, mailbox, name):
     join(server, mailbox)
-    assert sign_in(server, name, "secret 1").json()["username"] == ROLL
-    assert sign_in(server, name, "secret 2").status_code == 403
+    assert sign_in(server, name, "secret 11").json()["username"] == ROLL
+    assert sign_in(server, name, "secret 22").status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -140,7 +162,7 @@ def test_mistakes_are_found_before_the_email(server, mailbox):
 def test_short_passwords_do_not_use_up_the_tries(server, mailbox):
     ticket = sign_up(server).json()["ticket"]
     for _ in range(TRIES + 1):
-        refused = confirm(server, "signup", ticket, mailbox.code, "12345")
+        refused = confirm(server, "signup", ticket, mailbox.code, "12345678")
         assert refused.status_code == 422 and "password" in refused.json()["detail"]
     assert confirm(server, "signup", ticket, mailbox.code).status_code == 201
 
@@ -148,19 +170,24 @@ def test_short_passwords_do_not_use_up_the_tries(server, mailbox):
 @pytest.mark.parametrize(
     "details, name",
     [
-        ({"email": "other@lgu.edu.pk"}, "roll number"),
-        ({"username": "Fa-23/BSCS/002"}, "email address"),
-        ({"username": "FA2023-bscs-1", "email": "other@lgu.edu.pk"}, "roll number"),
-        ({"username": "Fa-23/BSCS/085", "email": "other@lgu.edu.pk"}, "roll number"),
+        ({"email": "other@lgu.edu.pk"}, "This roll number"),
+        ({"username": "Fa-23/BSCS/002"}, "You already have"),
+        ({"username": "FA2023-bscs-1", "email": "other@lgu.edu.pk"}, "This roll number"),
+        ({"username": "Fa-23/BSCS/085", "email": "other@lgu.edu.pk"}, "This roll number"),
     ],
 )
-def test_everybody_has_one_account(server, mailbox, details, name):
+def test_only_the_email_tells_about_an_account(server, mailbox, details, name):
     sign_in(server)
     add(server, "fa23-bscs-085")
     join(server, mailbox)
-    refused = sign_up(server, **details)
-    assert refused.status_code == 409 and name in refused.json()["detail"]
-    assert len(mailbox.emails) == 1
+    asked = sign_up(server, **details)
+    # The same answer as for everybody else, but there is no code in the email.
+    assert asked.status_code == 202 and set(asked.json()) == {"ticket", "username"}
+    to, subject, text = mailbox.emails[-1]
+    assert to == details.get("email", EMAIL) and subject.startswith(name)
+    assert not re.search(r"\b\d{6}\b", subject + text)
+    # Only the owner learns more about the account.
+    assert (EMAIL in text) is False and ("Its username is" in text) is (to == EMAIL)
 
 
 def test_two_people_with_the_same_roll_number(server, mailbox):
@@ -169,6 +196,47 @@ def test_two_people_with_the_same_roll_number(server, mailbox):
     second = sign_up(server, email="other@lgu.edu.pk").json()["ticket"]
     assert confirm(server, "signup", second, mailbox.code).status_code == 201
     assert confirm(server, "signup", first, first_code).status_code == 409
+
+
+def test_a_code_works_again_when_the_password_was_refused(server, mailbox):
+    ticket = sign_up(server).json()["ticket"]
+    refused = confirm(server, "signup", ticket, mailbox.code, "fa23bscs001")
+    assert refused.status_code == 422 and "username" in refused.json()["detail"]
+    assert confirm(server, "signup", ticket, mailbox.code).status_code == 201
+    server.cookies.clear()
+    assert "used already" in confirm(server, "signup", ticket, mailbox.code).json()["detail"]
+
+
+# The check "I'm not a robot"
+
+
+def test_emails_need_a_solved_puzzle(server, mailbox):
+    person = {"username": ROLL, "email": EMAIL}
+    solved = solve(server)
+    wrong_answers = [
+        {},
+        {"puzzle": "", "answers": []},
+        {**solved, "answers": solved["answers"][:-1]},
+        {**solved, "answers": [answer + 1 for answer in solved["answers"]]},
+        {**solved, "puzzle": "9" + solved["puzzle"]},
+        {**solved, "puzzle": "é.ü.\ud800"},
+        {**solved, "answers": [2**60] * 16},
+    ]
+    for proof in wrong_answers:
+        for path in "signup", "reset":
+            content = json.dumps({**person, "proof": proof})
+            assert server.post(f"/api/{path}", content=content).status_code == 422
+    assert mailbox.emails == []
+    assert server.post("/api/signup", json={**person, "proof": solved}).status_code == 202
+    again = server.post("/api/reset", json={**person, "proof": solved})
+    assert again.status_code == 422 and "robot" in again.json()["detail"]
+
+
+def test_solved_puzzles_expire(server, mailbox, clock):  # noqa: F811
+    proof = solve(server)
+    clock(robots.LIFETIME + 1)
+    details = {"username": ROLL, "email": EMAIL, "proof": proof}
+    assert server.post("/api/signup", json=details).status_code == 422
 
 
 # Codes
@@ -193,11 +261,13 @@ def test_changed_tickets_are_refused(server, mailbox):
     content, _, signature = sign_up(server).json()["ticket"].partition(".")
     other, _, _ = sign_up(server, "Fa-23/BSCS/002", "x@lgu.edu.pk").json()["ticket"].partition(".")
     first_code = re.search(r"\d{6}", mailbox.emails[0][1])[0]
-    for ticket in ("", ".", "abc", "é.ü", "W10=.00", "e30=.00", f"{other}.{signature}"):
+    deep = base64.urlsafe_b64encode(b"[" * 1400).decode()
+    made_up = "", ".", "abc", "é.ü", "W10=.00", "e30=.00", f"{other}.{signature}", f"{deep}.0.0"
+    for ticket in made_up:
         assert confirm(server, "signup", ticket, first_code).status_code == 422
     # Neither letters outside of ASCII nor broken ones confuse the server.
     for ticket, code in (f"{content}.é", first_code), (f"{content}.{signature}", "\ud800"):
-        body = json.dumps({"ticket": ticket, "code": code, "password": "secret 1"})
+        body = json.dumps({"ticket": ticket, "code": code, "password": "secret 11"})
         assert server.post("/api/signup/confirm", content=body).status_code == 422
     # A code is good for one purpose only.
     assert confirm(server, "reset", f"{content}.{signature}", first_code).status_code == 422
@@ -221,36 +291,47 @@ def test_a_new_password_by_email(server, accounts, mailbox, name):
     join(server, mailbox)
     old = server.cookies["session"]
     server.cookies.clear()
-    asked = server.post("/api/reset", json={"username": name})
+    asked = forget(server, name)
     assert asked.status_code == 202 and mailbox.emails[-1][0] == EMAIL
     assert EMAIL not in asked.text
     ticket, code = asked.json()["ticket"], mailbox.code
-    assert confirm(server, "reset", ticket, wrong(code), "secret 2").status_code == 422
+    assert confirm(server, "reset", ticket, wrong(code), "secret 22").status_code == 422
     assert confirm(server, "reset", ticket, code, "short").status_code == 422
-    assert confirm(server, "reset", ticket, code, "secret 2").json()["username"] == ROLL
+    assert confirm(server, "reset", ticket, code, "secret 22").json()["username"] == ROLL
     assert server.post("/api/samples/coins").status_code == 201
 
     assert accounts.user_of(old) is None
-    assert sign_in(server, ROLL, "secret 1").status_code == 403
-    assert sign_in(server, ROLL, "secret 2").status_code == 200
-    again = confirm(server, "reset", ticket, code, "secret 3")
+    assert sign_in(server, ROLL, "secret 11").status_code == 403
+    assert sign_in(server, ROLL, "secret 22").status_code == 200
+    again = confirm(server, "reset", ticket, code, "secret 33")
     assert again.status_code == 422 and "used already" in again.json()["detail"]
 
 
-def test_who_cannot_get_a_code(server, mailbox):
+def test_nobody_learns_who_has_an_account(server, mailbox, fresh):  # noqa: F811
+    join(server, mailbox)
     sign_in(server)
     add(server, "teacher")
-    assert server.post("/api/reset", json={"username": "nobody"}).status_code == 404
-    for name in "admin", "teacher":
-        refused = server.post("/api/reset", json={"username": name})
-        assert refused.status_code == 409 and "admin" in refused.json()["detail"]
-    assert mailbox.emails == []
+    server.cookies.clear()
+    names = ROLL, "teacher", "nobody", "Fa-23/BSCS/999", "x@lgu.edu.pk", "", "\u0000"
+    answers = [[forget(server, name) for _ in range(4)] for name in names]
+    for tries in answers:
+        assert [answer.status_code for answer in tries] == [202, 202, 202, 429]
+        assert set(tries[0].json()) == {"ticket"}
+        assert tries[3].json() == answers[0][3].json()
+    # Three emails in a quarter of an hour, and one of them was the code for signing up.
+    assert [to for to, *_ in mailbox.emails] == [EMAIL] * 3
+    refused = confirm(server, "reset", answers[2][0].json()["ticket"], "123456")
+    assert "not correct" in refused.json()["detail"]
+    # Administrators can see why somebody did not get an email.
+    notes = [entry["detail"] for entry in fresh.page(1, 100, "signups")["entries"]]
+    assert "The account has no email address" in notes and "There is no such account" in notes
 
 
 # Sending
 
 
 def test_without_a_mail_account(server, monkeypatch):
+    monkeypatch.setattr(robots, "BITS", 3)
     monkeypatch.delenv("MAIL_ADDRESS", raising=False)
     monkeypatch.setenv("MAIL_APP_PASSWORD", "abcd")
     assert server.get("/api/session").json()["emails"] is False
@@ -260,7 +341,7 @@ def test_without_a_mail_account(server, monkeypatch):
 def test_without_accounts_nobody_signs_up(client, mailbox, monkeypatch):
     monkeypatch.setattr(main, "accounts", None)
     assert sign_up(client).status_code == 404
-    assert client.post("/api/reset", json={"username": ROLL}).status_code == 404
+    assert forget(client, ROLL).status_code == 404
 
 
 class FakeGmail:
@@ -288,6 +369,7 @@ def test_the_email(server, monkeypatch, caplog):
     monkeypatch.setenv("MAIL_ADDRESS", " project@example.com ")
     monkeypatch.setenv("MAIL_APP_PASSWORD", "abcd efgh")
     monkeypatch.setattr(main, "codes", Codes())
+    monkeypatch.setattr(robots, "BITS", 3)
     monkeypatch.setattr(mail.smtplib, "SMTP_SSL", FakeGmail)
     monkeypatch.setattr(FakeGmail, "sent", [])
     assert server.get("/api/session").json()["emails"] is True
@@ -323,9 +405,9 @@ def test_files_of_the_last_version_can_still_be_used(tmp_path):
         "INSERT INTO users (username, lookup, password, admin, created) VALUES (?, ?, ?, ?, ?)"
     )
     for name, admin in ("admin", 1), ("teacher", 0):
-        hashed = accounts_module._hash(f"{name} secret")
+        hashed = passwords.make_hash(f"{name} secret")
         connection.execute(insert, [name, name, hashed, admin, "2026-12-25T00:00:00Z"])
-    first = accounts_module._hash(PASSWORD)
+    first = passwords.make_hash(PASSWORD)
     connection.execute("INSERT INTO settings VALUES ('key', ?)", ["ab" * 32])
     connection.execute("INSERT INTO settings VALUES ('first_password', ?)", [first])
     connection.commit()
@@ -334,7 +416,7 @@ def test_files_of_the_last_version_can_still_be_used(tmp_path):
     assert accounts.key() == "ab" * 32
     admin = accounts.sign_in("admin", "admin secret")
     assert admin.admin and accounts.sign_in("admin", PASSWORD) is None
-    assert accounts.join(ROLL, EMAIL, "secret 1").email == EMAIL
+    assert accounts.join(ROLL, EMAIL, "secret 11").email == EMAIL
     # The last version can go on with the file as well.
     connection.execute(insert, ["late", "late", first, 0, "2026-12-25T00:00:00Z"])
     connection.commit()
@@ -357,7 +439,8 @@ def test_the_saves_of_a_month_are_enough(tmp_path, monkeypatch):
                 saves += 1
             except AccountError:
                 break
-    assert 1700 < saves <= 1800
+    # The activity log has its own 400, and the free plan allows 2,000.
+    assert 1300 < saves <= 1400
 
 
 def test_strangers_cannot_cause_saves(blob_store, client, mailbox, monkeypatch):  # noqa: F811
@@ -389,7 +472,7 @@ def test_a_whole_class_signs_up_at_once(blob_store, monkeypatch):  # noqa: F811
 
     def student(number):
         people = copies[number % 3]
-        user = people.join(f"Fa-23/BSCS/{number:03}", f"s{number}@lgu.edu.pk", "secret 1")
+        user = people.join(f"Fa-23/BSCS/{number:03}", f"s{number}@lgu.edu.pk", "secret 11")
         token = people.new_token(user)
         return [other.user_of(token) == user for other in copies]
 

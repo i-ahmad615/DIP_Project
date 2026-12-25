@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 
-from .base import Choice, Operation, Result, Slider, Switch, to_gray, to_uint8
+from .base import Choice, Operation, Result, Slider, Switch, in_bands, to_gray, to_uint8
 
 GROUP = "Convert"
 
@@ -12,7 +12,8 @@ def grayscale(image: np.ndarray, method: str) -> Result:
     if image.ndim == 2:
         return Result([("Grayscale", image.copy())], ["This image is already grayscale."])
     if method == "average":
-        return Result([("Grayscale", to_uint8(image.mean(axis=2)))])
+        [gray] = in_bands(image, 0, lambda rows: [to_uint8(rows.mean(axis=2))])
+        return Result([("Grayscale", gray)])
     return Result([("Grayscale", to_gray(image))])
 
 

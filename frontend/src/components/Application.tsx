@@ -3,19 +3,20 @@ import { Dropzone } from '@mantine/dropzone';
 import { lazy, Suspense, useEffect } from 'react';
 import classes from '../App.module.css';
 import { AboutView } from './AboutView';
+import { ActivityView } from './ActivityView';
 import { CompareView } from './CompareView';
 import { DROP_TYPES, EmptyState } from './EmptyState';
 import { Header } from './Header';
 import { HistogramPanel } from './HistogramPanel';
 import { HistoryStrip } from './HistoryStrip';
 import { InfoPanel } from './InfoPanel';
+import { SessionTimer } from './SessionTimer';
 import { SettingsPanel } from './SettingsPanel';
 import { TechniqueNav } from './TechniqueNav';
 import { UsersView } from './UsersView';
 import { useBefore, Viewer } from './Viewer';
-import { currentSession } from '../api/client';
-import { endSession, useSession } from '../session';
-import { findEntry, useStore, type Entry } from '../store';
+import { useSession } from '../session';
+import { findEntry, isPage, useStore, type Entry } from '../store';
 
 // Brings its own library for formulas, so it is loaded when it is needed.
 const ExplainView = lazy(() => import('./explain/ExplainView'));
@@ -41,6 +42,9 @@ function View({ entry }: { entry: Entry | null }) {
   const view = useStore((state) => state.view);
   const admin = useSession((state) => state.admin);
   if (view === 'users' && admin) return <main className={`${classes.page} glass`}><UsersView /></main>;
+  if (view === 'activity' && admin) {
+    return <main className={`${classes.page} glass`}><ActivityView /></main>;
+  }
   if (view === 'about') return <main className={`${classes.page} glass`}><AboutView /></main>;
   if (!entry) {
     return <main className={`${classes.page} glass`} data-centered><EmptyState /></main>;
@@ -54,8 +58,7 @@ function View({ entry }: { entry: Entry | null }) {
   );
 }
 
-/** Everything after the login page. */
-export default function Application() {
+function Content() {
   const status = useStore((state) => state.status);
   const start = useStore((state) => state.start);
   const view = useStore((state) => state.view);
@@ -64,19 +67,6 @@ export default function Application() {
   const entry = useStore((state) => findEntry(state.entries, state.selectedId));
 
   useEffect(() => void start(), [start]);
-
-  // The rights can have changed since the last visit, or the session has ended.
-  useEffect(() => {
-    if (!useSession.getState().hasAccounts) return;
-    currentSession().then(
-      ({ accounts, emails, user }) => {
-        useSession.setState({ hasEmails: emails });
-        if (user) useSession.setState({ name: user.username, admin: user.admin });
-        else if (accounts) endSession();
-      },
-      () => undefined,
-    );
-  }, []);
 
   if (status === 'offline') {
     return (
@@ -106,7 +96,7 @@ export default function Application() {
       <View entry={entry} />
       {entry && (view === 'workspace' || view === 'compare') && <HistoryStrip />}
       <Dropzone.FullScreen
-        active={view !== 'about' && view !== 'users'}
+        active={!isPage(view)}
         accept={DROP_TYPES}
         inputProps={{ 'aria-hidden': true }}
         onDrop={(files) => void upload(files)}
@@ -115,5 +105,16 @@ export default function Application() {
         <div className={classes.dropHint} aria-hidden>Drop images to upload them</div>
       </Dropzone.FullScreen>
     </div>
+  );
+}
+
+/** Everything after the login page. */
+export default function Application() {
+  const hasAccounts = useSession((state) => state.hasAccounts);
+  return (
+    <>
+      <Content />
+      {hasAccounts && <SessionTimer />}
+    </>
   );
 }

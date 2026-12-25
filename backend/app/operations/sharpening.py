@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 
-from .base import Choice, Operation, Result, Slider, to_uint8
+from .base import Choice, Operation, Result, Slider, in_bands, to_uint8
 
 GROUP = "Sharpen"
 
@@ -21,26 +21,24 @@ def high_pass_kernel(size: int) -> np.ndarray:
 
 
 def laplacian(image: np.ndarray, neighbors: str, strength: float) -> Result:
-    response = cv2.filter2D(image, cv2.CV_32F, LAPLACIAN_KERNELS[neighbors])
-    # The kernel's center is negative, so the response is subtracted.
-    sharpened = image.astype(np.float32) - strength * response
-    return Result(
-        [
-            ("Laplacian sharpened", to_uint8(sharpened)),
-            ("Laplacian response", to_uint8(np.abs(response))),
-        ]
-    )
+    def work(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        response = cv2.filter2D(rows, cv2.CV_32F, LAPLACIAN_KERNELS[neighbors])
+        # The kernel's center is negative, so the response is subtracted.
+        sharpened = rows.astype(np.float32) - strength * response
+        return to_uint8(sharpened), to_uint8(np.abs(response))
+
+    sharpened, response = in_bands(image, 1, work)
+    return Result([("Laplacian sharpened", sharpened), ("Laplacian response", response)])
 
 
 def high_pass(image: np.ndarray, size: int, strength: float) -> Result:
-    response = cv2.filter2D(image, cv2.CV_32F, high_pass_kernel(size))
-    sharpened = image.astype(np.float32) + strength * response
-    return Result(
-        [
-            ("High-pass sharpened", to_uint8(sharpened)),
-            ("High-pass response", to_uint8(np.abs(response))),
-        ]
-    )
+    def work(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        response = cv2.filter2D(rows, cv2.CV_32F, high_pass_kernel(size))
+        sharpened = rows.astype(np.float32) + strength * response
+        return to_uint8(sharpened), to_uint8(np.abs(response))
+
+    sharpened, response = in_bands(image, size // 2, work)
+    return Result([("High-pass sharpened", sharpened), ("High-pass response", response)])
 
 
 OPERATIONS = [

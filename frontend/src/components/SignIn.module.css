@@ -155,6 +155,33 @@
   white-space: nowrap;
 }
 
+.robot {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  margin-left: 14px;
+  gap: 14px;
+}
+
+.box {
+  border: 1.5px solid #fff;
+  background: rgb(0 0 0 / 12%);
+}
+
+.box:checked {
+  border-color: #fff;
+  background: #fff;
+}
+
+.tick {
+  color: var(--ink);
+}
+
+.boxLabel {
+  color: #fff;
+  font-size: 17px;
+}
+
 .again {
   align-self: center;
   margin-top: -4px;

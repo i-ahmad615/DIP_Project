@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from .base import (
-    Choice, Operation, Result, Slider, When, match_channels, match_size, to_uint8,
+    Choice, Operation, Result, Slider, When, by_level, match_channels, match_size,
 )
 
 GROUP = "Arithmetic"
@@ -19,7 +19,7 @@ def _prepare(image: np.ndarray, second: np.ndarray, notes: list[str]):
 def add(image, operand, constant, second=None) -> Result:
     notes: list[str] = []
     if operand == "constant":
-        result = to_uint8(image.astype(np.float32) + constant)
+        result = by_level(image, lambda levels: levels + constant)
     else:
         result = cv2.add(*_prepare(image, second, notes))
     return Result([("Addition", result)], notes)
@@ -28,7 +28,7 @@ def add(image, operand, constant, second=None) -> Result:
 def subtract(image, operand, constant, second=None) -> Result:
     notes: list[str] = []
     if operand == "constant":
-        result = to_uint8(image.astype(np.float32) - constant)
+        result = by_level(image, lambda levels: levels - constant)
     else:
         result = cv2.subtract(*_prepare(image, second, notes))
     return Result([("Subtraction", result)], notes)
@@ -37,7 +37,7 @@ def subtract(image, operand, constant, second=None) -> Result:
 def multiply(image, operand, factor, second=None) -> Result:
     notes: list[str] = []
     if operand == "constant":
-        result = to_uint8(image.astype(np.float32) * factor)
+        result = by_level(image, lambda levels: levels * factor)
     else:
         first, other = _prepare(image, second, notes)
         # Dividing by 255 keeps the product of two images inside 0-255.

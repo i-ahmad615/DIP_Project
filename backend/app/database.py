@@ -1,7 +1,7 @@
-"""Where the SQLite file with the accounts is kept.
+"""Where the SQLite files with the accounts and the activity log are kept.
 
 On your own computer it is an ordinary file. Online, the disk of the server is
-emptied whenever the server sleeps, so there the file lives in a private Vercel
+emptied whenever the server sleeps, so there the files live in a private Vercel
 Blob store. The server works with a copy, and sends it back after every change.
 """
 
@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 
 class Unavailable(Exception):
-    """The accounts cannot be read or changed right now."""
+    """The file cannot be read or changed right now."""
 
 
 @contextmanager
@@ -112,9 +112,9 @@ class BlobFile:
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return None
-            raise Unavailable(f"Reading the accounts failed: {error}") from error
+            raise Unavailable(f"Reading {self._name} failed: {error}") from error
         except OSError as error:
-            raise Unavailable(f"Reading the accounts failed: {error}") from error
+            raise Unavailable(f"Reading {self._name} failed: {error}") from error
 
     def upload(self, data: bytes, version: str | None) -> str | None:
         """Replace that version, or None when somebody else was faster."""
@@ -139,9 +139,9 @@ class BlobFile:
             reason = error.read(2000).decode(errors="replace")
             if error.code == 412 or (version is None and "already exists" in reason):
                 return None
-            raise Unavailable(f"Saving the accounts failed: {error} {reason}") from error
+            raise Unavailable(f"Saving {self._name} failed: {error} {reason}") from error
         except OSError as error:
-            raise Unavailable(f"Saving the accounts failed: {error}") from error
+            raise Unavailable(f"Saving {self._name} failed: {error}") from error
 
 
 PAUSE_AFTER_FAILURE = 30  # seconds
@@ -152,7 +152,7 @@ class OnlineDatabase:
 
     def __init__(self, file: BlobFile):
         self._file = file
-        self._folder = Path(tempfile.mkdtemp(prefix="accounts-"))
+        self._folder = Path(tempfile.mkdtemp(prefix="database-"))
         self._copy: Path | None = None
         self._version: str | None = None
         self._checked = float("-inf")
@@ -224,4 +224,4 @@ class OnlineDatabase:
                     self._keep(path, version)
                     return result
                 path.unlink(missing_ok=True)
-        raise Unavailable("The accounts were changed by others at the same time.")
+        raise Unavailable("The file was changed by others at the same time.")

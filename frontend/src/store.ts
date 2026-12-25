@@ -26,7 +26,10 @@ export interface Entry {
 
 export const MAX_COMPARE = 4;
 
-export type View = 'workspace' | 'explain' | 'compare' | 'about' | 'users';
+export type View = 'workspace' | 'explain' | 'compare' | 'about' | 'users' | 'activity';
+
+/** Pages that are not about the images. */
+export const isPage = (view: View) => ['about', 'users', 'activity'].includes(view);
 
 interface State {
   status: 'loading' | 'ready' | 'offline';

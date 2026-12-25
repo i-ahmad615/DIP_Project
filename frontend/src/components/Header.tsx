@@ -1,10 +1,10 @@
 import { Button, Menu } from '@mantine/core';
 import { IconChevronDown, IconLogout } from '@tabler/icons-react';
 import crest from '../assets/crest.webp';
-import { signOut } from '../api/client';
+import { leave } from '../leave';
 import { PROJECT } from '../project';
 import { useSession } from '../session';
-import { useStore, type Entry, type View } from '../store';
+import { isPage, useStore, type Entry, type View } from '../store';
 import classes from './Header.module.css';
 import { SaveButton } from './SaveButton';
 import { UploadButton } from './UploadButton';
@@ -15,18 +15,14 @@ const VIEWS: { value: View; label: string }[] = [
   { value: 'compare', label: 'Compare' },
   { value: 'about', label: 'About' },
 ];
-const ADMIN_VIEWS: typeof VIEWS = [...VIEWS, { value: 'users', label: 'Users' }];
+const ADMIN_VIEWS: typeof VIEWS = [
+  ...VIEWS,
+  { value: 'users', label: 'Users' },
+  { value: 'activity', label: 'Activity' },
+];
 
 function UserMenu() {
   const name = useSession((state) => state.name);
-  const clear = useStore((state) => state.clear);
-
-  async function leave() {
-    // Several people may use the same computer, so nothing is left behind.
-    await clear();
-    await signOut().catch(() => undefined);
-    useSession.setState({ name: null, admin: false, expired: false });
-  }
 
   return (
     <Menu position="bottom-end" shadow="md" width={250}>
@@ -51,6 +47,10 @@ function UserMenu() {
   );
 }
 
+/** On a phone, not all views fit next to each other. */
+const show = (button: HTMLButtonElement | null) =>
+  button?.scrollIntoView({ block: 'nearest', inline: 'center' });
+
 export function Header({ entry }: { entry: Entry | null }) {
   const view = useStore((state) => state.view);
   const setView = useStore((state) => state.setView);
@@ -68,6 +68,7 @@ export function Header({ entry }: { entry: Entry | null }) {
         {(admin ? ADMIN_VIEWS : VIEWS).map(({ value, label }) => (
           <button
             key={value}
+            ref={value === view ? show : undefined}
             type="button"
             aria-current={value === view ? 'page' : undefined}
             onClick={() => setView(value)}
@@ -78,7 +79,7 @@ export function Header({ entry }: { entry: Entry | null }) {
         ))}
       </nav>
       <div className={classes.actions}>
-        {entry && view !== 'about' && view !== 'users' && <UploadButton variant="default" />}
+        {entry && !isPage(view) && <UploadButton variant="default" />}
         {entry && view === 'workspace' && <SaveButton entry={entry} />}
         <UserMenu />
       </div>

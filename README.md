@@ -78,7 +78,17 @@ Then sign in as `admin` with that password. The variable is only needed the firs
 
 - Administrators see the page **Users**. There they add people with a username and a
   password, choose who else is an administrator, set new passwords, and delete accounts.
-- Changing a password ends the sessions of that person. A sign-in lasts seven days.
+- Administrators also see the page **Activity**: who logged in or out, wrong passwords,
+  sign-ups, changes to accounts, and which techniques were applied to images, with the time,
+  the network address, and the browser. Names of files and typed passwords are not written
+  down. Entries are kept for up to 90 days.
+- After 60 minutes without any use, people are logged out. Two minutes before, the page asks
+  whether they are still there. To choose another time, set the variable `SESSION_MINUTES`
+  (5 to 1440). Everybody has to log in again after 8 hours.
+- Logging out ends the session on the server too, so a copy of the cookie is useless.
+  Changing a password ends all sessions of that person.
+- A password needs at least 8 characters. Common ones, such as `password123`, and the own
+  username are refused.
 - Students can sign up on their own with their email address of the university, which ends
   in `lgu.edu.pk`, and their roll number. The roll number becomes their username. They
   confirm the address with a code of six digits that is sent to it, and they are never
@@ -104,14 +114,16 @@ The codes are sent from a Gmail account. Use one that is only for this project:
 
 Without these variables, nobody can sign up on their own, and people who forgot their
 password are told to contact the admin. A code is valid for ten minutes and five tries.
-The server stores nothing until the code was right, and it limits how many codes it sends
-to one address (3 in 15 minutes, 8 a day). Changing the password of the Google account
-ends the app password.
+The server stores nothing until the code was right, and it limits how many codes it sends:
+3 in 15 minutes and 8 a day to one person, 200 a day for one network address, and 400 a day
+in total. The page gives the same answer whether there is an account or not. Before a code is
+sent, the browser has to solve a small puzzle (**I'm not a robot**), which makes it slow to
+ask for many. Changing the password of the Google account ends the app password.
 
 ## Online version
 
 The application is also online at **https://image-enhancement-system-psi.vercel.app**.
-Every push to the `main` branch updates it. Four things differ from running it on your
+Every push to the `main` branch updates it. A few things differ from running it on your
 own computer:
 
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
@@ -124,8 +136,13 @@ own computer:
   therefore kept in a private Vercel Blob store, which is part of the free plan. After an
   account is deleted, its last session can go on for up to ten minutes. The free plan
   allows 10,000 reads of this file a month, so the server limits how often it reads it.
-  It also allows 2,000 saves. Signing up and new passwords by email can use 1,800 of them
-  at most: 600 at once, and 40 more every day.
+  It also allows 2,000 saves. Signing up and new passwords by email can use 1,400 of them
+  at most: 500 at once, and 30 more every day.
+- The activity log is a file of its own in the same store. To need fewer saves (400 at
+  most), the servers collect new entries in the Runtime Cache of Vercel and save them
+  together about every half an hour. The page **Activity** shows both.
+- The server has 2 GB of memory, so large images wait for each other. One person can use two
+  minutes of computing time in 10 minutes, and 15 minutes a day.
 
 Vercel makes a preview of every other branch. Previews keep their accounts in a file of
 their own, so trying something there does not change the real accounts.
@@ -210,7 +227,14 @@ backend/
     store.py                images held in memory
     explain.py              works out single pixels step by step
     accounts.py             sign-in, users, and administrators
-    database.py             the SQLite file, on this computer or online
+    passwords.py            which passwords are accepted, and how they are stored
+    sessions.py             how long people stay signed in
+    codes.py, mail.py       codes that are sent by email
+    robots.py               the check "I'm not a robot"
+    activity.py             the activity log for administrators
+    database.py             the SQLite files, on this computer or online
+    limits.py, shared.py    limits that all copies of the server share
+    work.py                 limits for memory and computing time
     operations/             one file per group of techniques
     samples/                sample images
     start/                  ready-made files for the start page
@@ -267,6 +291,18 @@ When you are done, build the interface into `backend/app/static`:
 ```bash
 cd frontend && npm run build
 ```
+
+## Security
+
+- `backend/vercel.json` sets the headers that protect the pages in the browser. The policy
+  allows scripts from this site only, and no other site can show the pages in a frame. If you
+  add something from another address, such as a font, it has to be allowed there.
+- The answers of the server have their own headers, set in `backend/app/main.py`.
+- All values go into SQL as parameters, never as part of the text.
+- `backend/app/common-passwords.txt` has the start of the hash of about 8,400 common
+  passwords. Most come from the
+  [list of Royce Williams](https://gist.github.com/roycewilliams/226886fd01572964e1431ac8afc999ce)
+  that Django uses as well.
 
 ## Sample images
 

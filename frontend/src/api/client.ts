@@ -1,7 +1,12 @@
 import { endSession } from '../session';
 import { fitUpload } from './fitUpload';
-import { addHistory, forgetAll, historyOf, previewUrl, remember, shownOf, type Shown } from './history';
+import {
+  addHistory, forgetAll, historyOf, previewUrl, remember, shownOf, type Shown, type Step,
+} from './history';
+import type { Proof } from '../robot';
 import type {
+  ActivityGroup,
+  ActivityPage,
   ExplainRequest,
   Figure,
   Histogram,
@@ -12,6 +17,7 @@ import type {
   ProcessResponse,
   Sample,
   SaveFormat,
+  SessionInfo,
   User,
 } from './types';
 
@@ -32,7 +38,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, init);
-  } catch {
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
     throw new OfflineError();
   }
   if (response.ok) return response;
@@ -59,18 +66,26 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send(path, init)).json() as Promise<T>;
 }
 
-/** Who is signed in, whether the server uses accounts at all, and whether it sends emails. */
-export const currentSession = () =>
-  json<{ accounts: boolean; emails: boolean; user: User | null }>('/api/session');
+/** Who is signed in. Asking this also tells the server that the page is still used. */
+export const currentSession = () => json<SessionInfo>('/api/session');
 
 export const signIn = (username: string, password: string) =>
   json<User>('/api/session', asJson('POST', { username, password }));
 
 export type CodePurpose = 'signup' | 'reset';
 
-/** Have a code sent by email. The ticket is needed to use it. */
-export const askForCode = (purpose: CodePurpose, person: { username: string; email?: string }) =>
-  json<{ ticket: string; username: string }>(`/api/${purpose}`, asJson('POST', person));
+/** For the check "I'm not a robot". */
+export const newPuzzle = () =>
+  json<{ puzzle: string; count: number; bits: number }>('/api/puzzle');
+
+/**
+ * Have a code sent by email. The ticket is needed to use it. When somebody signs up, the
+ * answer also has the roll number the way it is usually written.
+ */
+export const askForCode = (
+  purpose: CodePurpose,
+  person: { username: string; email?: string; proof: Proof },
+) => json<{ ticket: string; username?: string }>(`/api/${purpose}`, asJson('POST', person));
 
 /** Finish with the code. This also signs in. */
 export const confirmCode = (
@@ -78,7 +93,9 @@ export const confirmCode = (
   details: { ticket: string; code: string; password: string },
 ) => json<User>(`/api/${purpose}/confirm`, asJson('POST', details));
 
-export const signOut = () => send('/api/session', { method: 'DELETE' });
+/** Idle means that nobody used the page. This is written into the activity log. */
+export const signOut = (idle: boolean) =>
+  send(`/api/session${idle ? '?idle=true' : ''}`, { method: 'DELETE' });
 
 export const listUsers = () => json<User[]>('/api/users');
 
@@ -89,6 +106,17 @@ export const changeUser = (id: number, change: { password?: string; admin?: bool
   json<User>(`/api/users/${id}`, asJson('PATCH', change));
 
 export const deleteUser = (id: number) => send(`/api/users/${id}`, { method: 'DELETE' });
+
+/** One page of the activity log, newest first. */
+export function listActivity(
+  filter: { page: number; size: number; group: ActivityGroup | null; search: string },
+  signal: AbortSignal,
+) {
+  const { page, size, group, search } = filter;
+  const query = new URLSearchParams({ page: String(page), size: String(size), search });
+  if (group) query.set('group', group);
+  return json<ActivityPage>(`/api/activity?${query}`, { signal });
+}
 
 let limitRequest: Promise<number | null> | null = null;
 
@@ -105,6 +133,9 @@ export function requestLimit(): Promise<number | null> {
   return limitRequest;
 }
 
+/** The server takes this many steps in one request. */
+const MAX_STEPS = 40;
+
 /** Send a request about images. If the server lost them, have them made again. */
 async function sendAbout(
   imageIds: string[],
@@ -119,25 +150,28 @@ async function sendAbout(
     if (!(error instanceof LostImageError)) throw error;
   }
 
-  let history = historyOf(imageIds);
+  const history = historyOf(imageIds);
   const uploads = history.filter((step) => 'file' in step);
   const size = uploads.reduce((sum, step) => sum + step.file.size, 0);
   const limit = uploads.length > 0 ? await requestLimit() : null;
   const separate = limit !== null && size > limit;
-  if (separate) history = history.filter((step) => !('file' in step));
-  addHistory(form, history);
+  const files: Step[][] = separate ? uploads.map((step) => [step]) : [];
+  const others = separate ? history.filter((step) => !('file' in step)) : history;
+  const parts: Step[][] = [];
+  for (let i = 0; i < others.length; i += MAX_STEPS) parts.push(others.slice(i, i + MAX_STEPS));
+  addHistory(form, parts.pop() ?? []);
   const repeat = () => send(path, { method: 'POST', body: form });
-  if (!separate) return repeat();
+  if (files.length + parts.length === 0) return repeat();
 
   // Too much for one request, so the files go first, one at a time. They can reach
   // different copies of the server, so this is repeated until one copy has them all.
-  for (const round of [uploads, uploads, uploads.toReversed()]) {
-    for (const step of round) {
-      const part = new FormData();
-      addHistory(part, [step]);
-      await send('/api/restore', { method: 'POST', body: part });
-    }
+  for (const round of [files, files, files.toReversed()]) {
     try {
+      for (const steps of [...round, ...parts]) {
+        const part = new FormData();
+        addHistory(part, steps);
+        await send('/api/restore', { method: 'POST', body: part });
+      }
       return await repeat();
     } catch (error) {
       if (!(error instanceof LostImageError)) throw error;

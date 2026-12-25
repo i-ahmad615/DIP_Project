@@ -3,14 +3,14 @@
 import cv2
 import numpy as np
 
-from .base import Choice, Operation, Result, Slider, to_uint8
+from .base import Choice, Operation, Result, Slider, by_level, count_levels, to_uint8
 
 GROUP = "Enhance"
 
 
 def _limits(values: np.ndarray, clip: float) -> tuple[float, float]:
     """Darkest and brightest level left after ignoring ``clip`` percent at each end."""
-    counts = np.bincount(values.ravel(), minlength=256)
+    counts = count_levels(values)
     share = np.cumsum(counts) / values.size * 100
     low = int(np.searchsorted(share, clip, side="right"))
     high = int(np.searchsorted(share, 100 - clip, side="left"))
@@ -28,7 +28,9 @@ def contrast_stretching(image: np.ndarray, clip: float, color: str) -> Result:
         for name, index in (("R", 2), ("G", 1), ("B", 0)):
             low, high = _limits(image[:, :, index], clip)
             if high > low:
-                result[:, :, index] = _stretch(image[:, :, index], low, high)
+                result[:, :, index] = by_level(
+                    image[:, :, index], lambda levels: _stretch(levels, low, high)
+                )
                 ranges.append(f"{name} {low}–{high}")
         notes = [f"Stretched to 0–255: {', '.join(ranges)}."] if ranges else [flat]
         return Result([("Contrast stretched", result)], notes)
@@ -38,7 +40,7 @@ def contrast_stretching(image: np.ndarray, clip: float, color: str) -> Result:
     if high <= low:
         return Result([("Contrast stretched", image.copy())], [flat])
     return Result(
-        [("Contrast stretched", _stretch(image, low, high))],
+        [("Contrast stretched", by_level(image, lambda levels: _stretch(levels, low, high)))],
         [f"Levels {low}–{high} were stretched to 0–255."],
     )
 

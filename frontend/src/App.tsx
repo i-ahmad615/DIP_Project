@@ -10,7 +10,7 @@ const Application = lazy(loadApplication);
 
 export function App() {
   const signedIn = useSession((state) => state.name !== null);
-  const signedOut = useSession((state) => state.name === null && !state.expired);
+  const signedOut = useSession((state) => state.name === null && state.notice !== 'expired');
   const clear = useStore((state) => state.clear);
 
   // Also when it happened in another tab, or when a closed tab left images behind.

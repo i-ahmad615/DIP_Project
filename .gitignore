@@ -1,5 +1,6 @@
-# Accounts of this computer
+# Accounts and activity log of this computer
 backend/accounts.db*
+backend/activity.db*
 
 # Python
 .venv/

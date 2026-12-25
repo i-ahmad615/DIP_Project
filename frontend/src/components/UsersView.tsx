@@ -3,11 +3,11 @@ import { notifications } from '@mantine/notifications';
 import { useEffect, useState, type FormEvent } from 'react';
 import { addUser, changeUser, deleteUser, listUsers } from '../api/client';
 import type { User } from '../api/types';
+import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
 import { useSession } from '../session';
 import { showError } from '../store';
 import classes from './UsersView.module.css';
 
-const MIN_PASSWORD = 6;
 const ROLES = [
   { value: 'user', label: 'User' },
   { value: 'admin', label: 'Administrator' },
@@ -15,7 +15,6 @@ const ROLES = [
 
 const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 const textOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
-const tooShort = `Use at least ${MIN_PASSWORD} characters.`;
 
 function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
   const [username, setUsername] = useState('');
@@ -31,7 +30,7 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
       return;
     }
     if (password.length < MIN_PASSWORD) {
-      setError({ field: 'password', text: tooShort });
+      setError({ field: 'password', text: TOO_SHORT });
       return;
     }
     setBusy(true);
@@ -61,7 +60,7 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
       />
       <PasswordInput
         label="Password"
-        description={`At least ${MIN_PASSWORD} characters`}
+        description={PASSWORD_RULE}
         autoComplete="new-password"
         value={password}
         error={error?.field === 'password' && error.text}
@@ -86,7 +85,7 @@ function NewPassword({ user, onClose }: { user: User; onClose: () => void }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (password.length < MIN_PASSWORD) {
-      setError(tooShort);
+      setError(TOO_SHORT);
       return;
     }
     setBusy(true);
@@ -104,7 +103,7 @@ function NewPassword({ user, onClose }: { user: User; onClose: () => void }) {
     <form onSubmit={(event) => void submit(event)} noValidate>
       <PasswordInput
         label="New password"
-        description={`At least ${MIN_PASSWORD} characters. The old one stops working right away.`}
+        description={`${PASSWORD_RULE}. The old one stops working right away.`}
         autoComplete="new-password"
         data-autofocus
         value={password}
@@ -189,7 +188,7 @@ export function UsersView() {
       <p className={classes.intro}>
         Only people with an account can log in.{' '}
         {hasEmails && 'Students can sign up on their own with their LGU email address. '}
-        Administrators can also open this page.
+        Administrators can also open this page and see the activity of all users.
       </p>
       <section aria-labelledby="add-user">
         <h2 id="add-user">Add a user</h2>

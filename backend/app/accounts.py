@@ -3,7 +3,7 @@
 The first account is called "admin". Its password comes from the environment
 variable ``ADMIN_PASSWORD``. Students sign up on their own with their roll number and
 the email address of the university. Administrators can add accounts on the page
-"Users". Passwords are stored as salted hashes, so nobody can read them.
+"Users".
 """
 
 from __future__ import annotations
@@ -20,13 +20,14 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import passwords, sessions
 from .database import BlobFile, LocalDatabase, OnlineDatabase
 from .limits import Limit
+from .sessions import Ended, Session
 
 FIRST_ADMIN = "admin"
 LOCAL_FILE = Path(__file__).resolve().parents[1] / "accounts.db"
 
-LIFETIME = 7 * 24 * 60 * 60
 # Seconds that a copy of the accounts may be old. A removed account can therefore
 # still be used for up to ten minutes on another copy of the server. The free plan
 # allows 10,000 reads of the online file a month, and nobody can sign in after that.
@@ -45,12 +46,10 @@ EMAIL = re.compile(
 )
 
 # The free plan allows 2,000 saves of the online file a month. After that, nobody could
-# sign in for 30 days. So signing up and new passwords by email can use 1,800 at most.
-SAVES_AT_ONCE = 600
-SAVES_A_DAY = 40
-
-MIN_PASSWORD = 6
-MAX_PASSWORD = 200
+# sign in for 30 days. So signing up and new passwords by email can use 1,400 at most. The
+# activity log can use another 400, and the rest is for what administrators do.
+SAVES_AT_ONCE = 500
+SAVES_A_DAY = 30
 
 TABLES = (
     """CREATE TABLE IF NOT EXISTS users (
@@ -94,25 +93,8 @@ class User:
         }
 
 
-def _clean_password(password: str) -> str:
-    # The same letter can be typed in different ways on different keyboards.
-    return unicodedata.normalize("NFKC", password)
-
-
-def _hash(password: str, salt: bytes | None = None) -> str:
-    salt = salt or secrets.token_bytes(16)
-    data = _clean_password(password).encode()
-    digest = hashlib.scrypt(data, salt=salt, n=2**14, r=8, p=1, dklen=32)
-    return f"{salt.hex()}:{digest.hex()}"
-
-
-def _matches(password: str, stored: str) -> bool:
-    salt = bytes.fromhex(stored.partition(":")[0])
-    return hmac.compare_digest(_hash(password, salt), stored)
-
-
 # Compared with when a username is unknown, so that the answer takes equally long.
-NOBODY = _hash(secrets.token_hex())
+NOBODY = passwords.make_hash(secrets.token_hex())
 
 
 def _tidy(username: str) -> str:
@@ -143,12 +125,14 @@ def roll_number(text: str) -> str | None:
     return f"{term.capitalize()}-{year}/{program.upper()}/{number.zfill(3)}"
 
 
-def check_password(password: str) -> str:
-    if len(password) < MIN_PASSWORD:
-        raise AccountError(f"A password needs at least {MIN_PASSWORD} characters.")
-    if len(password) > MAX_PASSWORD:
-        raise AccountError(f"A password can have up to {MAX_PASSWORD} characters.")
+def check_password(password: str, *names: str) -> str:
+    if problem := passwords.problem_with(password, names):
+        raise AccountError(problem)
     return password
+
+
+def _new_hash(password: str, *names: str) -> str:
+    return passwords.make_hash(check_password(password, *names))
 
 
 def _user(row: sqlite3.Row | None) -> User | None:
@@ -255,6 +239,7 @@ class Accounts:
     def __init__(self, database: LocalDatabase | OnlineDatabase, admin_password: str):
         self._database = database
         self._admin_password = admin_password
+        self._ended = Ended()
         # Separate, so that failed sign-ins do not disturb those who are signed in.
         self._for_sign_in = Allowance()
         self._for_tokens = Allowance()
@@ -297,14 +282,14 @@ class Accounts:
         """
         if self._first_password_was_used(connection):
             return None
-        password = _hash(self._admin_password)
+        password = passwords.make_hash(self._admin_password)
         _set(connection, "first_password", password)
         connection.execute("DELETE FROM users WHERE lookup = ?", [FIRST_ADMIN])
         return _insert(connection, FIRST_ADMIN, password, True)
 
     def _first_password_was_used(self, connection: sqlite3.Connection) -> bool:
         used = _setting(connection, "first_password")
-        return used is not None and _matches(self._admin_password, used)
+        return used is not None and passwords.matches(self._admin_password, used)
 
     # Signing in
 
@@ -313,7 +298,7 @@ class Accounts:
         self._read(lambda connection: True, USUAL_AGE)
 
     def sign_in(self, username: str, password: str) -> User | None:
-        if len(password) > MAX_PASSWORD:
+        if len(password) > passwords.LONGEST:
             return None
         tried = None
         for max_age, allowance in (USUAL_AGE, None), (RECENT_AGE, self._for_sign_in):
@@ -323,11 +308,12 @@ class Accounts:
             stored = user.password if user else NOBODY
             if stored == tried:
                 break
-            if _matches(password, stored) and user:
+            if passwords.matches(password, stored) and user:
                 return user
             tried = stored
         is_first = _lookup(username) == FIRST_ADMIN and self._admin_password
-        if is_first and hmac.compare_digest(password.encode(), self._admin_password.encode()):
+        typed, first = (text.encode(errors="replace") for text in (password, self._admin_password))
+        if is_first and hmac.compare_digest(typed, first):
             if not self._read(self._first_password_was_used, USUAL_AGE):
                 return self._database.change(self._reset_first_admin)
         return None
@@ -336,32 +322,57 @@ class Accounts:
         """For signatures. It never leaves the server."""
         return self._read(lambda connection: _setting(connection, "key"), USUAL_AGE)
 
-    def new_token(self, user: User) -> str:
-        """Signed, so that it cannot be made up, and tied to the current password."""
-        content = f"{user.id}.{int(time.time()) + LIFETIME}.{fingerprint(user)}"
+    def new_token(self, user: User, session: Session | None = None) -> str:
+        """What the browser keeps in its cookie, for a new session or to go on with one.
+
+        Signed, so that it cannot be made up, and tied to the current password.
+        """
+        now = int(time.time())
+        session_id, started = (
+            (session.id, session.started) if session else (secrets.token_hex(12), now)
+        )
+        content = f"{user.id}.{session_id}.{started}.{now}.{fingerprint(user)}"
         return f"{content}.{_sign(self.key(), content)}"
 
     def user_of(self, token: str | None) -> User | None:
+        session = self.session_of(token)
+        return session and session.user
+
+    def session_of(self, token: str | None) -> Session | None:
+        """The session, unless it is over."""
         content, _, signature = (token or "").rpartition(".")
         if not content:
             return None
-        if not hmac.compare_digest(signature.encode(), _sign(self.key(), content).encode()):
+        signed = _sign(self.key(), content).encode()
+        if not hmac.compare_digest(signature.encode(errors="replace"), signed):
             return None
-        user_id, expires, state = content.split(".")
-        if int(expires) < time.time():
+        parts = content.split(".")
+        if len(parts) != 5:
+            return None  # From an older version, where sessions had no number.
+        user_id, session_id, started, used, state = parts
+        if sessions.is_over(int(started), int(used)) or session_id in self._ended:
             return None
+        user = self._still_valid(int(user_id), state, int(used))
+        return user and Session(session_id, user, int(started), int(used))
+
+    def end(self, session: Session) -> None:
+        """Log out. A copy of the cookie does not work anymore either."""
+        self._ended.add(session)
+
+    def _still_valid(self, user_id: int, state: str, made: int) -> User | None:
+        """The user, unless the password was changed after the token was made."""
         # A token that is newer than this copy of the accounts can belong to a change
         # that is not in the copy yet. One second is added because tokens have no fractions.
-        since_sign_in = max(0, time.time() - (int(expires) - LIFETIME) - 1)
-        recent = min(RECENT_AGE, since_sign_in)
+        since_then = max(0, time.time() - made - 1)
+        recent = min(RECENT_AGE, since_then)
         # Such a token leads to one read only, so a whole class can sign up at once.
-        is_new = self._database.is_older(since_sign_in)
+        is_new = self._database.is_older(since_then)
         for max_age, allowance in (
             (USUAL_AGE, None),
             (recent, None if is_new else self._for_tokens),
         ):
             user = self._read(
-                lambda connection: _by_id(connection, int(user_id)), max_age, allowance
+                lambda connection: _by_id(connection, user_id), max_age, allowance
             )
             if user and fingerprint(user) == state:
                 return user
@@ -369,37 +380,54 @@ class Accounts:
 
     # Signing up, and choosing a new password by email
 
-    def check_new(self, username: str, email: str) -> tuple[str, str]:
-        """The roll number and the email address, when somebody can sign up with them."""
+    @staticmethod
+    def check_new(username: str, email: str) -> tuple[str, str]:
+        """The roll number and the email address, written the usual way."""
         roll = roll_number(username)
         if not roll:
             raise AccountError("Enter your roll number like this: Fa-23/BSCS/085.")
         email = _lookup(email)
         if not EMAIL.fullmatch(email):
             raise AccountError(f"Use your university email address, which ends in {EMAIL_DOMAIN}.")
-        self._read(lambda connection: self._require_unused(connection, roll, email), USUAL_AGE)
         return roll, email
 
-    @staticmethod
-    def _require_unused(connection: sqlite3.Connection, roll: str, email: str) -> None:
-        for name, value in ("roll number", roll), ("email address", email):
-            if _find(connection, value):
-                raise AccountError(
-                    f"There is already an account with this {name}. Log in, or use "
-                    "“Forgot password?”.",
-                    409,
-                )
+    def owner_of(self, roll: str, email: str) -> User | None:
+        """Who already has an account with this email address or roll number."""
+
+        def work(connection: sqlite3.Connection) -> User | None:
+            return _find(connection, email) or _find(connection, roll)
+
+        return self._read(work, USUAL_AGE)
 
     def join(self, username: str, email: str, password: str) -> User:
         """Add somebody whose email address was confirmed."""
-        hashed = _hash(check_password(password))
+        hashed = _new_hash(password, username, email)
 
         def work(connection: sqlite3.Connection) -> User:
-            self._require_unused(connection, username, email)
+            if _find(connection, email) or _find(connection, username):
+                text = "Somebody has signed up with this roll number or email address already."
+                raise AccountError(text, 409)
             _count_save(connection)
             return _insert(connection, username, hashed, False, email)
 
         return self._database.change(work)
+
+    @staticmethod
+    def usual_name(name: str) -> str:
+        """A roll number the way it is usually written, or else the name in lower case."""
+        return roll_number(name) or _lookup(name)
+
+    def known_as(self, name: str) -> str:
+        """What the activity log says for a name that somebody typed in.
+
+        It is empty when nobody has this name and it does not look like one, because people
+        sometimes type their password into the wrong field.
+        """
+        user = self._read(lambda connection: _find(connection, name), USUAL_AGE)
+        if user:
+            return user.username
+        usual = self.usual_name(name)
+        return usual if roll_number(usual) or EMAIL.fullmatch(usual) else ""
 
     def find(self, name: str) -> User | None:
         """By username, roll number, or email address."""
@@ -409,17 +437,17 @@ class Accounts:
                 return user
         return user
 
-    def renew(self, user_id: int, state: str, password: str) -> User:
-        """A new password for somebody who has shown a code, which works only once."""
-        hashed = _hash(check_password(password))
+    def renew(self, name: str, password: str) -> User | None:
+        """A new password for somebody who has shown a code from the email."""
+        user = self.find(name)
+        if user is None or user.email is None:
+            return None
+        hashed = _new_hash(password, user.username, user.email)
 
-        def work(connection: sqlite3.Connection) -> User:
-            user = _by_id(connection, user_id)
-            if user is None or fingerprint(user) != state:
-                raise AccountError("This code was used already. Ask for a new one.")
+        def work(connection: sqlite3.Connection) -> User | None:
             _count_save(connection)
-            connection.execute("UPDATE users SET password = ? WHERE id = ?", [hashed, user_id])
-            return _by_id(connection, user_id)
+            connection.execute("UPDATE users SET password = ? WHERE id = ?", [hashed, user.id])
+            return _by_id(connection, user.id)
 
         return self._database.change(work)
 
@@ -435,7 +463,7 @@ class Accounts:
 
     def add(self, actor: User, username: str, password: str, admin: bool) -> User:
         username = _check_username(username)
-        hashed = _hash(check_password(password))
+        hashed = _new_hash(password, username)
 
         def work(connection: sqlite3.Connection) -> User:
             _require_admin(connection, actor)
@@ -448,13 +476,15 @@ class Accounts:
     def update(
         self, actor: User, user_id: int, password: str | None = None, admin: bool | None = None
     ) -> User:
-        hashed = None if password is None else _hash(check_password(password))
+        hashed = None if password is None else _new_hash(password)
 
         def work(connection: sqlite3.Connection) -> User:
             _require_admin(connection, actor)
             user = _by_id(connection, user_id)
             if user is None:
                 raise AccountError("This user no longer exists.", 404)
+            if password is not None:
+                check_password(password, user.username, user.email or "")
             if admin is not None and admin != user.admin:
                 if user_id == actor.id:
                     raise AccountError("Another administrator has to change your role.")
@@ -467,15 +497,19 @@ class Accounts:
 
         return self._database.change(work)
 
-    def remove(self, actor: User, user_id: int) -> None:
-        def work(connection: sqlite3.Connection) -> None:
+    def remove(self, actor: User, user_id: int) -> User | None:
+        """The user that was deleted, or None when somebody else was faster."""
+
+        def work(connection: sqlite3.Connection) -> User | None:
             _require_admin(connection, actor)
             # So there is always at least one administrator left.
             if user_id == actor.id:
                 raise AccountError("You cannot delete your own account.")
+            user = _by_id(connection, user_id)
             connection.execute("DELETE FROM users WHERE id = ?", [user_id])
+            return user
 
-        self._database.change(work)
+        return self._database.change(work)
 
 
 def _sign(key: str, content: str) -> str:
@@ -488,24 +522,31 @@ def fingerprint(user: User) -> str:
 
 
 class Attempts:
-    """Slows down guessing. Counts failed sign-ins of the last few minutes."""
+    """Slows down guessing. Counts the failed sign-ins of the last few minutes."""
 
     WINDOW = 5 * 60
     PER_USER = 8
     PER_ADDRESS = 80  # A whole class can share one address.
 
     def __init__(self) -> None:
-        self._by_user = Limit(self.PER_USER, self.WINDOW)
-        self._by_address = Limit(self.PER_ADDRESS, self.WINDOW)
+        self._by_user = Limit("login-user", self.PER_USER, self.WINDOW)
+        self._by_address = Limit("login-address", self.PER_ADDRESS, self.WINDOW)
 
-    def check(self, address: str, username: str) -> None:
+    def take(self, address: str, username: str) -> bool:
+        """Count a sign-in as failed, before the password is checked.
+
+        Otherwise many passwords could be tried at the same time, before one was counted.
+        """
         user = address, _lookup(username)
-        if self._by_user.reached(user) or self._by_address.reached(address):
-            raise AccountError("Too many attempts. Wait five minutes and try again.", 429)
+        # Others at this address must not suffer when somebody goes on after the limit.
+        if self._by_user.reached(user) or not self._by_address.take(address):
+            return False
+        return self._by_user.take(user)
 
-    def failed(self, address: str, username: str) -> None:
-        self._by_user.count((address, _lookup(username)))
-        self._by_address.count(address)
+    def passed(self, address: str, username: str) -> None:
+        """The password was right after all."""
+        self._by_user.give_back((address, _lookup(username)))
+        self._by_address.give_back(address)
 
 
 def from_environment() -> Accounts | None:

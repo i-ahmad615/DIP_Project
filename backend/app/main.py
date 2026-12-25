@@ -7,7 +7,10 @@ import logging
 import mimetypes
 import os
 import re
+import sqlite3
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -15,23 +18,27 @@ from urllib.parse import quote
 
 import cv2
 from fastapi import (
-    Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile,
+    BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile,
 )  # fmt: skip
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
 
-from . import explain, imaging, mail
+from . import activity as activity_log
+from . import explain, imaging, mail, sessions, shared
 from .accounts import (
-    LIFETIME, AccountError, Accounts, Attempts, User, check_password, fingerprint,
-    from_environment,
+    AccountError, Accounts, Attempts, User, check_password, from_environment,
 )  # fmt: skip
 from .catalog import SAMPLES, START_DIR
-from .codes import Codes
+from .codes import WRONG, Codes
 from .database import Unavailable, request_token
+from .limits import Limit
 from .operations import OPERATIONS, OperationError, Result
+from .robots import PUZZLES, Robots
+from .sessions import Session
 from .store import ImageStore, NewImage, StoredImage
+from .work import MEGABYTE, TooMuch, Workshop, person
 
 APP_DIR = Path(__file__).resolve().parent
 SAMPLES_DIR = APP_DIR / "samples"
@@ -52,47 +59,119 @@ for suffix, media_type in {
 # Vercel refuses requests over 4.5 MB, and its servers have 2 GB of memory.
 ON_VERCEL = "VERCEL" in os.environ
 MAX_REQUEST_FILES = 4_300_000 if ON_VERCEL else None
-MEMORY_LIMIT = (512 if ON_VERCEL else 1024) * 1024 * 1024
+MEMORY_LIMIT = (350 if ON_VERCEL else 1024) * MEGABYTE
+WORK_MEMORY = 600 * MEGABYTE
 
-# Previews that are sent along with new images. The interface uses the same size.
+# Previews that are sent along with new images. The interface uses the same sizes.
 PREVIEW_SIZE = 1600
+PREVIEW_SIZES = 160, PREVIEW_SIZE, 4096
 MAX_PREVIEW_BYTES = 2_000_000
 EXPLAIN_SIZE = 800
+# A result that is larger is calculated again for the next pixel, instead of keeping it.
+MAX_EXPLAINED_BYTES = 100 * MEGABYTE
+
+# So many steps can be repeated in one request. The interface sends more in several requests.
+MAX_STEPS = 40
 
 TITLE = "Digital Image Enhancement and Analysis System"
-app = FastAPI(title=TITLE, openapi_url=None)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    if activity:
+        await run_in_threadpool(activity.close)
+
+
+app = FastAPI(title=TITLE, openapi_url=None, lifespan=lifespan)
 # A separate application, so that the sign-in check stands in front of "/api" only.
 # Vercel delivers the files of the interface itself, without waiting for this server,
 # but not when a middleware of the same application stands in front of them.
-api = FastAPI(title=TITLE)
+# The list of all requests at /api/docs helps when working on the project. Online it would
+# only help strangers.
+HIDDEN = {"openapi_url": None, "docs_url": None, "redoc_url": None} if ON_VERCEL else {}
+api = FastAPI(title=TITLE, **HIDDEN)
 app.mount("/api", api)
 store = ImageStore(MEMORY_LIMIT)
+workshop = Workshop(WORK_MEMORY)
 accounts = from_environment()
+activity = activity_log.from_environment() if accounts else None
 attempts = Attempts()
+blocked = Limit("login-blocked", 1, Attempts.WINDOW)
 codes = Codes()
+robots = Robots()
 log = logging.getLogger(__name__)
 
 COOKIE = "session"
 # These answer before sign-in. They also wake the server up for the first image.
 OPEN_PATHS = {
-    "/api/session", "/api/limits",
+    "/api/session", "/api/limits", "/api/puzzle",
     "/api/signup", "/api/signup/confirm", "/api/reset", "/api/reset/confirm",
 }  # fmt: skip
 
 
+# Nothing the API answers with is a page, so a browser must not treat it like one. The
+# headers of the interface are in vercel.json, because Vercel delivers its files itself.
+SAFE_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+NO_PAGE = "default-src 'none'; frame-ancestors 'none'"
+
+
 @api.middleware("http")
-async def require_sign_in(request: Request, call_next):
+async def protect(request: Request, call_next) -> Response:
+    """Asks for sign-in, and adds what belongs to every answer."""
     request_token.set(request.headers.get("x-vercel-oidc-token"))
-    path = request.url.path
-    if accounts and path not in OPEN_PATHS:
-        try:
-            user = await run_in_threadpool(accounts.user_of, request.cookies.get(COOKIE))
-        except (AccountError, Unavailable) as error:
-            return no_accounts(request, error)
-        if user is None:
-            return JSONResponse({"detail": "Sign in to continue."}, 401)
-        request.state.user = user
-    return await call_next(request)
+    request.state.later = later = BackgroundTasks()
+    if ON_VERCEL:
+        shared.use(request.headers)
+        later.add_task(shared.check)
+    response = await require_sign_in(request) or await call_next(request)
+    for name, value in SAFE_HEADERS.items():
+        response.headers[name] = value
+    if not response.headers.get("Content-Type", "").startswith("text/html"):
+        response.headers["Content-Security-Policy"] = NO_PAGE
+    if "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+    if activity:
+        later.add_task(activity.keep)
+    response.background = later
+    return response
+
+
+async def require_sign_in(request: Request) -> Response | None:
+    """The answer for somebody who has to sign in first."""
+    if accounts is None or request.url.path in OPEN_PATHS:
+        return None
+    try:
+        session = await run_in_threadpool(accounts.session_of, request.cookies.get(COOKIE))
+    except (AccountError, Unavailable) as error:
+        return no_accounts(request, error)
+    if session is None:
+        return JSONResponse({"detail": "Sign in to continue."}, 401)
+    request.state.session = session
+    request.state.user = session.user
+    person.set(str(session.user.id))
+    return None
+
+
+def _note(request: Request, kind: str, who: str, target: str = "", detail: str = "") -> None:
+    """Write something into the activity log. It never stops what the person wanted to do."""
+    if activity is None:
+        return
+    try:
+        agent = request.headers.get("user-agent", "")
+        activity.add(kind, who, target, detail, _address(request), agent)
+    except (sqlite3.Error, OSError, Unavailable) as error:
+        log.error("The activity log cannot be written: %s", type(error).__name__)
+
+
+def _note_work(request: Request, kind: str, target: str = "", detail: str = "") -> None:
+    if user := getattr(request.state, "user", None):
+        _note(request, kind, user.username, target, detail)
 
 
 @api.exception_handler(AccountError)
@@ -103,6 +182,11 @@ def no_accounts(request: Request, error: AccountError | Unavailable) -> JSONResp
     log.error("%s", error)
     message = "The accounts cannot be reached right now. Try again in a moment."
     return JSONResponse({"detail": message}, 503)
+
+
+@api.exception_handler(TooMuch)
+def too_much(_: Request, error: TooMuch) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, error.status)
 
 
 class ProcessRequest(BaseModel):
@@ -125,13 +209,15 @@ class ExplainRequest(ProcessRequest):
 class Step(BaseModel):
     """Where some images came from: a sample, a technique, or else an uploaded file."""
 
-    image_ids: list[Annotated[str, Field(pattern="^[0-9a-f]{32}$")]]
+    image_ids: Annotated[
+        list[Annotated[str, Field(pattern="^[0-9a-f]{32}$")]], Field(max_length=3)
+    ]
     sample: str | None = None
     process: ProcessRequest | None = None
 
 
 class History(BaseModel):
-    steps: list[Step]
+    steps: Annotated[list[Step], Field(max_length=MAX_STEPS)]
 
 
 def restore(
@@ -170,13 +256,24 @@ class NewUser(SignIn):
     admin: bool = False
 
 
+class Proof(BaseModel):
+    """The solved puzzles of the check "I'm not a robot"."""
+
+    puzzle: Annotated[str, Field(max_length=200)]
+    answers: Annotated[
+        list[Annotated[int, Field(ge=0, lt=2**53)]], Field(max_length=PUZZLES)
+    ]
+
+
 class SignUp(BaseModel):
     username: Annotated[str, Field(max_length=200)]
     email: Annotated[str, Field(max_length=200)]
+    proof: Proof
 
 
 class Reset(BaseModel):
     username: Annotated[str, Field(max_length=200)]
+    proof: Proof
 
 
 class Confirmation(BaseModel):
@@ -202,95 +299,174 @@ def _address(request: Request) -> str:
     return address or (request.client.host if request.client else "")
 
 
-def _start_session(response: Response, user: User) -> None:
+def _set_cookie(response: Response, user: User, session: Session | None = None) -> None:
+    """Start a new session, or go on with this one."""
+    left = sessions.IDLE + sessions.REPORT
+    if session:
+        left = min(left, session.ends() - int(time.time()))
     response.set_cookie(
         COOKIE,
-        accounts.new_token(user),
-        max_age=LIFETIME,
+        accounts.new_token(user, session),
+        max_age=left,
         httponly=True,
-        samesite="lax",
+        samesite="strict",
         secure=ON_VERCEL,
     )
 
 
 @api.get("/session")
-def current_session(request: Request) -> dict:
-    """Who is signed in, whether accounts are used at all, and whether codes can be sent."""
+def current_session(request: Request, response: Response) -> dict:
+    """Who is signed in, and what the login page has to know.
+
+    The interface also asks this while somebody uses the page, which keeps the session.
+    """
     if accounts is None:
         return {"accounts": False, "emails": False, "user": None}
     accounts.prepare()
-    user = accounts.user_of(request.cookies.get(COOKIE))
-    return {"accounts": True, "emails": mail.is_set_up(), "user": user and user.describe()}
+    session = accounts.session_of(request.cookies.get(COOKIE))
+    answer = {
+        "accounts": True,
+        "emails": mail.is_set_up(),
+        "user": None,
+        "idle_minutes": sessions.IDLE // 60,
+        "seconds_left": None,
+    }
+    if session:
+        _set_cookie(response, session.user, session)
+        answer["user"] = session.user.describe()
+        answer["seconds_left"] = session.ends() - int(time.time())
+    return answer
 
 
 @api.post("/session")
 def sign_in(request: Request, response: Response, details: SignIn) -> dict:
-    address = _address(request)
-    attempts.check(address, details.username)
-    user = _used_accounts().sign_in(details.username, details.password)
+    people = _used_accounts()
+    address, name = _address(request), details.username
+    if not attempts.take(address, name):
+        if blocked.take((address, name)):
+            _note(request, "blocked", people.known_as(name))
+        raise AccountError("Too many attempts. Wait a few minutes and try again.", 429)
+    try:
+        user = people.sign_in(name, details.password)
+    except (AccountError, Unavailable):
+        attempts.passed(address, name)
+        raise
     if user is None:
-        attempts.failed(address, details.username)
+        _note(request, "failed", people.known_as(name))
         raise HTTPException(403, "The roll number, email, or password is not correct.")
-    _start_session(response, user)
+    attempts.passed(address, name)
+    _set_cookie(response, user)
+    _note(request, "login", user.username)
     return user.describe()
 
 
 @api.delete("/session", status_code=204)
-def sign_out() -> Response:
+def sign_out(request: Request, idle: bool = False) -> Response:
+    """End the session on the server as well, so that a copy of the cookie is of no use."""
     response = Response(status_code=204)
     response.delete_cookie(COOKIE)
+    try:
+        session = accounts and accounts.session_of(request.cookies.get(COOKIE))
+    except (AccountError, Unavailable) as error:
+        # The cookie is removed in any case.
+        log.error("%s", error)
+        return response
+    if session:
+        accounts.end(session)
+        _note(request, "idle" if idle else "logout", session.user.username)
     return response
+
+
+@api.get("/puzzle")
+def new_puzzle() -> dict[str, str | int]:
+    """For the check "I'm not a robot"."""
+    return robots.new_puzzle(_used_accounts().key())
+
+
+def _require_person(people: Accounts, proof: Proof) -> None:
+    if not robots.is_solved(people.key(), proof.puzzle, proof.answers):
+        raise AccountError("Tick “I'm not a robot” again.")
 
 
 @api.post("/signup", status_code=202)
 def sign_up(request: Request, details: SignUp) -> dict[str, str]:
-    """Send a code to the email address. The account is added when the code comes back."""
+    """Send a code to the email address. The account is added when the code comes back.
+
+    The answer is the same when there is an account already. Only the email tells.
+    """
     people = _used_accounts()
     roll, email = people.check_new(details.username, details.email)
-    person = {"username": roll, "email": email}
-    ticket = codes.send(people.key(), "signup", email, _address(request), person)
+    _require_person(people, details.proof)
+    content = {"name": email, "username": roll}
+    code, ticket = codes.new(people.key(), "signup", content, _address(request))
+    owner = people.owner_of(roll, email)
+    if owner:
+        codes.explain_taken(email, owner.username, owner.email == email)
+    else:
+        codes.send("signup", email, code)
+    _note(request, "signup_code", roll, email, "There is an account already" if owner else "")
     return {"ticket": ticket, "username": roll}
 
 
 @api.post("/signup/confirm", status_code=201)
-def finish_sign_up(response: Response, details: Confirmation) -> dict:
+def finish_sign_up(request: Request, response: Response, details: Confirmation) -> dict:
     people = _used_accounts()
     check_password(details.password)
-    person = codes.check(people.key(), "signup", details.ticket, details.code)
-    user = people.join(person["username"], person["email"], details.password)
-    _start_session(response, user)
+    with codes.using(people.key(), "signup", details.ticket, details.code) as content:
+        user = people.join(content["username"], content["name"], details.password)
+    _set_cookie(response, user)
+    _note(request, "signup", user.username, user.email)
     return user.describe()
 
 
 @api.post("/reset", status_code=202)
 def reset_password(request: Request, details: Reset) -> dict[str, str]:
-    """Send a code to somebody who forgot the password."""
+    """Send a code to somebody who forgot the password.
+
+    The answer is the same, and takes equally long, whether there is an account or not.
+    Otherwise everybody could find out who has one. So the rest is done afterwards.
+    """
     people = _used_accounts()
-    user = people.find(details.username)
-    if user is None:
-        raise HTTPException(404, "There is no account with this roll number or email address.")
-    if user.email is None:
-        raise HTTPException(409, "This account has no email address. Contact the admin.")
-    person = {"id": user.id, "state": fingerprint(user)}
-    ticket = codes.send(people.key(), "reset", user.email, _address(request), person)
-    return {"ticket": ticket, "username": user.username}
+    _require_person(people, details.proof)
+    name = people.usual_name(details.username)
+    code, ticket = codes.new(people.key(), "reset", {"name": name}, _address(request))
+
+    def send() -> None:
+        problem = ""
+        try:
+            user = people.find(name)
+            if user is None:
+                problem = "There is no such account"
+            elif user.email is None:
+                problem = "The account has no email address"
+            else:
+                codes.send("reset", user.email, code)
+        except (AccountError, Unavailable) as error:
+            problem = str(error)
+        _note(request, "reset_code", people.known_as(name), detail=problem)
+
+    request.state.later.add_task(send)
+    return {"ticket": ticket}
 
 
 @api.post("/reset/confirm")
-def finish_reset(response: Response, details: Confirmation) -> dict:
+def finish_reset(request: Request, response: Response, details: Confirmation) -> dict:
     people = _used_accounts()
     check_password(details.password)
-    person = codes.check(people.key(), "reset", details.ticket, details.code)
-    user = people.renew(person["id"], person["state"], details.password)
-    _start_session(response, user)
+    with codes.using(people.key(), "reset", details.ticket, details.code) as content:
+        user = people.renew(content["name"], details.password)
+        if user is None:
+            raise AccountError(WRONG)
+    _set_cookie(response, user)
+    _note(request, "reset", user.username)
     return user.describe()
 
 
 def administrator(request: Request) -> User:
-    """The person asking, who must be allowed to manage users."""
+    """The person asking, who must be an administrator."""
     user = getattr(request.state, "user", None)
     if user is None or not user.admin:
-        raise HTTPException(403, "Only administrators can manage users.")
+        raise HTTPException(403, "Only administrators can do this.")
     return user
 
 
@@ -303,24 +479,55 @@ def list_users(actor: Administrator) -> list[dict]:
 
 
 @api.post("/users", status_code=201)
-def add_user(actor: Administrator, details: NewUser) -> dict:
-    return accounts.add(actor, details.username, details.password, details.admin).describe()
+def add_user(request: Request, actor: Administrator, details: NewUser) -> dict:
+    user = accounts.add(actor, details.username, details.password, details.admin)
+    role = "As an administrator" if user.admin else ""
+    _note(request, "user_added", actor.username, user.username, role)
+    return user.describe()
 
 
 @api.patch("/users/{user_id}")
 def change_user(
-    actor: Administrator, response: Response, user_id: int, change: UserChange
+    request: Request,
+    actor: Administrator,
+    response: Response,
+    user_id: int,
+    change: UserChange,
 ) -> dict:
     user = accounts.update(actor, user_id, change.password, change.admin)
+    if change.password is not None:
+        _note(request, "password_set", actor.username, user.username)
+    if change.admin is not None:
+        kind = "made_admin" if user.admin else "made_user"
+        _note(request, kind, actor.username, user.username)
     if user.id == actor.id:
         # A new password ends all sessions of the user, except for this one.
-        _start_session(response, user)
+        _set_cookie(response, user, request.state.session)
     return user.describe()
 
 
 @api.delete("/users/{user_id}", status_code=204)
-def delete_user(actor: Administrator, user_id: int) -> None:
-    accounts.remove(actor, user_id)
+def delete_user(request: Request, actor: Administrator, user_id: int) -> None:
+    user = accounts.remove(actor, user_id)
+    if user:
+        _note(request, "user_deleted", actor.username, user.username)
+
+
+@api.get("/activity")
+def show_activity(
+    _: Administrator,
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+    size: Annotated[int, Query(ge=10, le=100)] = 25,
+    group: Literal["logins", "signups", "users", "images"] | None = None,
+    search: Annotated[str, Query(max_length=100)] = "",
+) -> dict:
+    """One page of the activity log, newest first."""
+    try:
+        return activity.page(page, size, group, search)
+    except Unavailable as error:
+        log.error("%s", error)
+        text = "The activity log cannot be reached right now. Try again in a moment."
+        raise HTTPException(503, text) from error
 
 
 def _find(image_id: str) -> StoredImage:
@@ -344,7 +551,8 @@ def _base_name(image: StoredImage) -> str:
 
 def _read_upload(name: str, data: bytes) -> NewImage:
     try:
-        pixels, info = imaging.read_image(data)
+        with workshop.working(imaging.memory_to_read(data)):
+            pixels, info = imaging.read_image(data)
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
     return name, pixels, info
@@ -377,13 +585,15 @@ def _present(images: list[StoredImage]) -> list[dict]:
     described = []
     left = MAX_PREVIEW_BYTES
     for image in images:
-        data, media_type = image.preview(PREVIEW_SIZE)
+        with workshop.working(image.pixels.nbytes):
+            data, media_type = store.preview(image, PREVIEW_SIZE)
+            histogram = imaging.histogram(image.pixels)
+            description = image.describe()
         preview = None
         if len(data) <= left:
             left -= len(data)
             preview = _as_url(data, media_type)
-        histogram = imaging.histogram(image.pixels)
-        described.append({**image.describe(), "histogram": histogram, "preview": preview})
+        described.append({**description, "histogram": histogram, "preview": preview})
     return described
 
 
@@ -394,9 +604,11 @@ def limits() -> dict[str, int | None]:
 
 
 @api.post("/samples/{sample_id}", status_code=201)
-def open_sample(sample_id: str) -> dict:
+def open_sample(request: Request, sample_id: str) -> dict:
     image = _read_upload(f"{sample_id}.png", _read_sample(sample_id))
-    return _present(store.add_all([image]))[0]
+    shown = _present(store.add_all([image]))[0]
+    _note_work(request, "sample", SAMPLES[sample_id])
+    return shown
 
 
 def _read_sample(sample_id: str) -> bytes:
@@ -406,8 +618,16 @@ def _read_sample(sample_id: str) -> bytes:
 
 
 @api.post("/images", status_code=201)
-def upload_image(file: UploadFile) -> dict:
-    return _present(store.add_all([_read_file(file)]))[0]
+def upload_image(request: Request, file: UploadFile) -> dict:
+    image = _present(store.add_all([_read_file(file)]))[0]
+    # Without the name of the file, because it can be private.
+    size = f"{image['width']} × {image['height']} pixels"
+    _note_work(request, "upload", image["format"], f"{size}, {_as_size(image['size_bytes'])}")
+    return image
+
+
+def _as_size(count: int) -> str:
+    return f"{count / 1e6:.1f} MB" if count >= 1e6 else f"{max(1, round(count / 1000))} KB"
 
 
 @api.post("/restore", status_code=204, dependencies=[Depends(restore)])
@@ -422,16 +642,18 @@ def delete_image(image_id: str) -> None:
 
 @api.get("/images/{image_id}/view")
 @api.post("/images/{image_id}/view", dependencies=[Depends(restore)])
-def view_image(
-    image_id: str, size: Annotated[int | None, Query(ge=32, le=4096)] = None
-) -> Response:
+def view_image(image_id: str, size: int | None = None) -> Response:
     """All pixels exactly as they are, or a light preview when a size is given."""
+    # Every size is kept, so there are only a few.
+    if size is not None and size not in PREVIEW_SIZES:
+        raise HTTPException(422, f"Choose one of these sizes: {PREVIEW_SIZES}.")
     image = _find(image_id)
     try:
-        if size is None:
-            data, media_type = imaging.encode(image.pixels, "png"), "image/png"
-        else:
-            data, media_type = image.preview(size)
+        with workshop.working(2 * image.pixels.nbytes):
+            if size is None:
+                data, media_type = imaging.encode(image.pixels, "png"), "image/png"
+            else:
+                data, media_type = store.preview(image, size)
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
     return _send(data, media_type, CACHE)
@@ -440,24 +662,31 @@ def view_image(
 @api.get("/images/{image_id}/histogram")
 @api.post("/images/{image_id}/histogram", dependencies=[Depends(restore)])
 def image_histogram(image_id: str) -> dict[str, list[int]]:
-    return imaging.histogram(_find(image_id).pixels)
+    image = _find(image_id)
+    with workshop.working(image.pixels.nbytes):
+        return imaging.histogram(image.pixels)
 
 
 @api.get("/images/{image_id}/download")
 @api.post("/images/{image_id}/download", dependencies=[Depends(restore)])
 def download_image(
+    request: Request,
     image_id: str,
     format: str = "png",
     quality: Annotated[int, Query(ge=1, le=100)] = 95,
 ) -> Response:
     image = _find(image_id)
     try:
-        data = imaging.encode(image.pixels, format, quality)
+        with workshop.working(2 * image.pixels.nbytes):
+            data = imaging.encode(image.pixels, format, quality)
     except imaging.ImageError as error:
         raise HTTPException(422, str(error)) from error
     extension, media_type = imaging.SAVE_FORMATS[format]
     filename = quote(f"{_base_name(image)}{extension}", safe="")
     disposition = f"attachment; filename*=UTF-8''{filename}"
+    height, width = image.pixels.shape[:2]
+    detail = f"{width} × {height} pixels, {_as_size(len(data))}"
+    _note_work(request, "download", format.upper(), detail)
     return _send(data, media_type, {"Content-Disposition": disposition})
 
 
@@ -484,9 +713,13 @@ def _run(request: ProcessRequest) -> Run:
             if request.second_image_id is None:
                 raise OperationError(f"{operation.name} needs a second image.")
             arguments["second"] = _find(request.second_image_id).pixels
-        started = time.perf_counter()
-        result = operation.run(image.pixels, **arguments)
-        elapsed = (time.perf_counter() - started) * 1000
+        height, width = image.pixels.shape[:2]
+        pixels = imaging.MAX_PIXELS if operation.can_enlarge else width * height
+        # At most three results with three channels, and some space to work.
+        with workshop.working(pixels * 9 + 50 * MEGABYTE):
+            started = time.perf_counter()
+            result = operation.run(image.pixels, **arguments)
+            elapsed = (time.perf_counter() - started) * 1000
     except OperationError as error:
         raise HTTPException(422, str(error)) from error
     except (cv2.error, MemoryError) as error:
@@ -508,9 +741,11 @@ def _run(request: ProcessRequest) -> Run:
 
 
 @api.post("/process", dependencies=[Depends(restore)])
-def process(request: Annotated[Json[ProcessRequest], Form()]) -> dict:
+def process(web: Request, request: Annotated[Json[ProcessRequest], Form()]) -> dict:
     run = _run(request)
     images = _present(store.add_all(run.images))
+    operation = OPERATIONS[request.operation]
+    _note_work(web, "technique", operation.name, operation.summarize(run.params))
     return {
         "outputs": [
             {"label": label, "image": image}
@@ -535,26 +770,29 @@ def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
     )
     last = _explained
     run = last[1] if last and last[0] == key else _run(request)
-    _explained = key, run
+    size = sum(pixels.nbytes for _, pixels in run.result.images)
+    _explained = (key, run) if size <= MAX_EXPLAINED_BYTES else None
 
+    image = _find(request.image_id)
     second = store.get(request.second_image_id) if request.second_image_id else None
-    figure = explain.explain(
-        request.operation,
-        run.params,
-        _find(request.image_id).pixels,
-        second.pixels if second else None,
-        run.result,
-        x=request.x,
-        y=request.y,
-        on_result=request.on_result,
-        channel=request.channel,
-    )
     picture = None
-    if request.with_picture:
-        shown = run.result.images[0][1]
-        if request.operation == "rgb_channels":
-            shown = run.result.images[list(explain.CHANNELS).index(request.channel)][1]
-        picture = _as_url(*imaging.preview(shown, EXPLAIN_SIZE))
+    with workshop.working(image.pixels.nbytes):
+        figure = explain.explain(
+            request.operation,
+            run.params,
+            image.pixels,
+            second.pixels if second else None,
+            run.result,
+            x=request.x,
+            y=request.y,
+            on_result=request.on_result,
+            channel=request.channel,
+        )
+        if request.with_picture:
+            shown = run.result.images[0][1]
+            if request.operation == "rgb_channels":
+                shown = run.result.images[list(explain.CHANNELS).index(request.channel)][1]
+            picture = _as_url(*imaging.preview(shown, EXPLAIN_SIZE))
     return {**figure, "params": run.params, "picture": picture}
 
 

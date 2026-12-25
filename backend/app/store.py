@@ -29,6 +29,11 @@ class StoredImage:
             self._previews[longest_side] = imaging.preview(self.pixels, longest_side)
         return self._previews[longest_side]
 
+    @property
+    def memory(self) -> int:
+        """Bytes, together with the previews."""
+        return self.pixels.nbytes + sum(len(data) for data, _ in list(self._previews.values()))
+
     def describe(self) -> dict:
         height, width = self.pixels.shape[:2]
         channels = 1 if self.pixels.ndim == 2 else 3
@@ -66,13 +71,23 @@ class ImageStore:
         with self._lock:
             for image in added:
                 self._images[image.id] = image
-            used = sum(image.pixels.nbytes for image in self._images.values())
-            for image_id in list(self._images):
-                if used <= self._limit:
-                    break
-                if image_id not in keep:
-                    used -= self._images.pop(image_id).pixels.nbytes
+            self._make_room(keep)
         return added
+
+    def preview(self, image: StoredImage, longest_side: int) -> tuple[bytes, str]:
+        """Previews take up memory as well, so they can push out other images."""
+        made = image.preview(longest_side)
+        with self._lock:
+            self._make_room({image.id})
+        return made
+
+    def _make_room(self, keep: set[str]) -> None:
+        used = sum(image.memory for image in self._images.values())
+        for image_id in list(self._images):
+            if used <= self._limit:
+                break
+            if image_id not in keep:
+                used -= self._images.pop(image_id).memory
 
     def get(self, image_id: str) -> StoredImage | None:
         with self._lock:

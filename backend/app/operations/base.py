@@ -15,7 +15,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ..imaging import to_gray
+from ..imaging import count_levels, in_bands, to_gray
 
 
 class OperationError(ValueError):
@@ -37,6 +37,11 @@ class When:
 
 
 Conditions = When | tuple[When, ...] | None
+
+
+def _applies(when: Conditions, params: dict[str, Any]) -> bool:
+    conditions = () if when is None else (when,) if isinstance(when, When) else when
+    return all(condition.matches(params) for condition in conditions)
 
 
 def _describe_conditions(when: Conditions) -> list[dict]:
@@ -163,6 +168,8 @@ class Operation:
     params: tuple[Param, ...] = ()
     # True: always needs a second image. When: only for some settings.
     second_image: bool | When = False
+    # Whether the result can have more pixels than the image.
+    can_enlarge: bool = False
     # How the interface first shows the result: "slider" or "side".
     view: str = "slider"
 
@@ -176,6 +183,22 @@ class Operation:
             param.name: param.read(values.get(param.name, param.default))
             for param in self.params
         }
+
+    def summarize(self, params: dict[str, Any]) -> str:
+        """The settings that made a difference, such as "Kernel size: 5 px"."""
+        parts = []
+        for param in self.params:
+            value = params[param.name]
+            if not _applies(param.when, params) or value is False:
+                continue
+            if isinstance(param, Switch):
+                parts.append(param.label)
+            elif isinstance(param, Choice):
+                parts.append(f"{param.label}: {dict(param.options)[value]}")
+            else:
+                space = " " if param.unit and param.unit != "%" else ""
+                parts.append(f"{param.label}: {value:g}{space}{param.unit}")
+        return ", ".join(parts)
 
     def needs_second(self, params: dict[str, Any]) -> bool:
         if isinstance(self.second_image, When):
@@ -201,6 +224,12 @@ class Operation:
 def to_uint8(values: np.ndarray) -> np.ndarray:
     """Round and limit to 0-255 instead of letting values wrap around."""
     return np.clip(np.rint(values), 0, 255).astype(np.uint8)
+
+
+def by_level(image: np.ndarray, function: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
+    """For techniques where the result depends on the value of the pixel only."""
+    levels = np.arange(256, dtype=np.float32)
+    return cv2.LUT(image, to_uint8(function(levels)))
 
 
 def match_size(
@@ -233,5 +262,6 @@ def match_channels(
 
 __all__ = [
     "Choice", "Number", "Operation", "OperationError", "Param", "Result",
-    "Slider", "Switch", "When", "match_channels", "match_size", "to_gray", "to_uint8",
+    "Slider", "Switch", "When", "by_level", "count_levels", "in_bands", "match_channels",
+    "match_size", "to_gray", "to_uint8",
 ]
