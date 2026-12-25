@@ -45,6 +45,11 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     if (init?.signal?.aborted) throw error;
     throw new OfflineError();
   }
+  return checked(response);
+}
+
+/** The response, or what went wrong as an error. */
+async function checked(response: Response): Promise<Response> {
   if (response.ok) return response;
   // The development proxy answers with an empty 5xx when the server is down.
   const body = await response.json().catch(() => null);
@@ -61,6 +66,31 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   if (response.status >= 502) throw new OfflineError();
   if (response.status === 500 && body === null) throw new OfflineError();
   throw new Error('The server could not complete this request.');
+}
+
+/**
+ * Send a file, and tell which part of it was sent, from 0 to 1. With ``fetch``, a page cannot
+ * know that.
+ */
+async function sendFile(
+  path: string,
+  body: FormData,
+  onProgress: (part: number) => void,
+): Promise<Response> {
+  const response = await new Promise<Response>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', path);
+    request.responseType = 'blob';
+    request.upload.onprogress = ({ loaded, total }) => {
+      if (total > 0) onProgress(loaded / total);
+    };
+    request.upload.onload = () => onProgress(1);
+    request.onload = () => resolve(new Response(request.response, { status: request.status }));
+    request.onerror = () => reject(new OfflineError());
+    request.onabort = request.onerror;
+    request.send(body);
+  });
+  return checked(response);
 }
 
 const asJson = (method: string, body: object): RequestInit => ({
@@ -217,17 +247,22 @@ async function unpack({ histogram, preview, ...image }: NewImage) {
   return { image: image as ImageInfo, shown };
 }
 
-/** Upload a file, or a smaller copy of it when the server cannot take it whole. */
-export async function uploadImage(original: File) {
+/**
+ * Upload a file, or a smaller copy of it when the server cannot take it whole. Tells which
+ * part was sent, or null while the smaller copy is made.
+ */
+export async function uploadImage(original: File, onProgress: (part: number | null) => void) {
   const limit = await requestLimit();
   const reduced = limit !== null && original.size > limit;
+  onProgress(reduced ? null : 0);
   // Copied into memory, because a phone may take back access to the file.
   const file = reduced
     ? await fitUpload(original, limit)
     : new File([await original.arrayBuffer()], original.name, { type: original.type });
   const body = new FormData();
   body.append('file', file);
-  const { image, shown } = await unpack(await json('/api/images', { method: 'POST', body }));
+  const response = await sendFile('/api/images', body, onProgress);
+  const { image, shown } = await unpack(await response.json());
   remember([image.id], { file }, [shown]);
   return { image, reduced };
 }
@@ -308,8 +343,32 @@ export async function forgetImages() {
   await forgetAll();
 }
 
-/** Download an image. Fetched first, so that an error can be shown properly. */
-export async function saveImage(id: string, format: SaveFormat, quality: number) {
+/** The content of a response, and meanwhile the part of it that has arrived, from 0 to 1. */
+async function receive(response: Response, onProgress: (part: number) => void): Promise<Blob> {
+  const size = Number(response.headers.get('X-File-Size'));
+  if (!response.body || !size) return response.blob();
+  const pieces: Uint8Array<ArrayBuffer>[] = [];
+  const reader = response.body.getReader();
+  for (let received = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    pieces.push(value);
+    received += value.length;
+    onProgress(Math.min(1, received / size));
+  }
+  return new Blob(pieces, { type: response.headers.get('Content-Type') ?? '' });
+}
+
+/**
+ * Download an image. Fetched first, so that an error can be shown properly. Tells which part
+ * has arrived.
+ */
+export async function saveImage(
+  id: string,
+  format: SaveFormat,
+  quality: number,
+  onProgress: (part: number) => void,
+) {
   const response = await sendAbout(
     [id],
     `/api/images/${id}/download?format=${format}&quality=${quality}`,
@@ -318,7 +377,13 @@ export async function saveImage(id: string, format: SaveFormat, quality: number)
   const encoded = header.split("filename*=UTF-8''")[1];
   const filename = encoded ? decodeURIComponent(encoded) : `image.${format}`;
 
-  const url = URL.createObjectURL(await response.blob());
+  let content: Blob;
+  try {
+    content = await receive(response, onProgress);
+  } catch {
+    throw new OfflineError();
+  }
+  const url = URL.createObjectURL(content);
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;

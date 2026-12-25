@@ -6,7 +6,9 @@ import { IconDownload } from '@tabler/icons-react';
 import { useState } from 'react';
 import { saveImage } from '../api/client';
 import type { SaveFormat } from '../api/types';
+import type { Progress } from '../progress';
 import { showError, type Entry } from '../store';
+import { ProgressButton } from './ProgressButton';
 
 const FORMATS = [
   { value: 'png', label: 'PNG' },
@@ -26,18 +28,21 @@ export function SaveButton({ entry, compact }: { entry: Entry; compact?: boolean
   const [opened, setOpened] = useState(false);
   const [format, setFormat] = useState<SaveFormat>('png');
   const [quality, setQuality] = useState(95);
-  const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
 
   async function save() {
-    setSaving(true);
+    // The server makes the file first, and cannot tell how far it is.
+    setProgress({ done: 0, text: 'Preparing…' });
     try {
-      const filename = await saveImage(entry.image.id, format, quality);
+      const filename = await saveImage(entry.image.id, format, quality, (done) =>
+        setProgress({ done }),
+      );
       notifications.show({ color: 'teal', title: 'Image saved', message: filename });
       setOpened(false);
     } catch (error) {
       showError(error);
     }
-    setSaving(false);
+    setProgress(null);
   }
 
   const toggle = () => setOpened(!opened);
@@ -82,7 +87,14 @@ export function SaveButton({ entry, compact }: { entry: Entry; compact?: boolean
               />
             </div>
           )}
-          <Button size="sm" loading={saving} onClick={() => void save()}>Save image</Button>
+          <ProgressButton
+            size="sm"
+            progress={progress}
+            task="Saving the image"
+            onClick={() => void save()}
+          >
+            Save image
+          </ProgressButton>
         </Stack>
       </Popover.Dropdown>
     </Popover>

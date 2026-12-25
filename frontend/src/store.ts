@@ -5,6 +5,7 @@ import { openPage, useAddress, type Page, type View } from './address';
 import * as api from './api/client';
 import { forget, isKnown, recall } from './api/history';
 import type { Condition, ImageInfo, Operation, Param, Params, Sample } from './api/types';
+import { followTechnique, followUpload } from './progress';
 
 /** How a result was made. */
 export interface Origin {
@@ -192,10 +193,13 @@ export const useStore = create<State & Actions>()(
 
         upload: async (files, use = 'input') => {
           const { wanted } = get();
+          const progress = followUpload(files);
           set({ uploading: true });
-          for (const file of files) {
+          for (const [index, file] of files.entries()) {
             try {
-              const { image, reduced } = await api.uploadImage(file);
+              const { image, reduced } = await api.uploadImage(file, (part) =>
+                progress.sent(index, part),
+              );
               addUpload(image, use, wanted);
               if (reduced) {
                 notifications.show({
@@ -207,7 +211,9 @@ export const useStore = create<State & Actions>()(
             } catch (error) {
               showError(error, file.name);
             }
+            progress.next(index);
           }
+          progress.end();
           set({ uploading: false });
         },
 
@@ -229,6 +235,7 @@ export const useStore = create<State & Actions>()(
           const params = currentParams(state);
           const secondId = needsSecond(operation, params) ? secondImage(state) : null;
 
+          const progress = followTechnique();
           set({ processing: true });
           try {
             const response = await api.processImage({
@@ -258,7 +265,9 @@ export const useStore = create<State & Actions>()(
               // The server may have rounded a value to one that is allowed.
               params: { ...current.params, [operation.id]: response.params },
             }));
+            progress.end(true);
           } catch (error) {
+            progress.end(false);
             showError(error);
           }
           set({ processing: false });

@@ -286,6 +286,8 @@ def test_download(client, color, file_format):
     image_id = upload_id(client, color, "my photo.v2.png")
     response = client.get(f"/api/images/{image_id}/download?format={file_format}")
     assert f"my%20photo.v2.{file_format}" in response.headers["content-disposition"]
+    # The page shows with it how much of the file has arrived.
+    assert response.headers["x-file-size"] == str(len(response.content))
     saved = decode(response)
     assert saved.shape == color.shape
     if file_format != "jpg":

@@ -19,11 +19,18 @@ export function ImagePicker({ label, value, onChange, onUpload, error }: Props) 
   const entries = useStore((state) => state.entries);
   const selected = findEntry(entries, value);
   const openFiles = useRef<() => void>(() => undefined);
+  const reset = useRef<() => void>(null);
+
+  function upload(file: File | null) {
+    if (file) onUpload([file]);
+    // Otherwise, choosing the same file again after an error would do nothing.
+    reset.current?.();
+  }
 
   return (
     <div>
       <div className={classes.label}>{label}</div>
-      <FileButton accept={ACCEPTED} onChange={(file) => file && onUpload([file])}>
+      <FileButton accept={ACCEPTED} resetRef={reset} onChange={upload}>
         {(props) => {
           openFiles.current = props.onClick;
           return null;

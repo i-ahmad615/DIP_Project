@@ -1,11 +1,13 @@
 import { Button, Tooltip } from '@mantine/core';
 import { IconPlayerPlayFilled, IconRestore } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { useProgress } from '../progress';
 import {
   currentOperation, currentParams, hasChangedParams, isVisible, needsSecond, secondImage, useStore,
 } from '../store';
 import { ImagePicker } from './ImagePicker';
 import { ParamControl } from './ParamControl';
+import { ProgressButton } from './ProgressButton';
 import classes from './SettingsPanel.module.css';
 import { TechniqueSelect } from './TechniqueNav';
 
@@ -14,6 +16,24 @@ interface Props {
   live?: boolean;
   /** Shown between the summary and the settings. */
   children?: ReactNode;
+}
+
+function ApplyButton({ disabled }: { disabled: boolean }) {
+  const apply = useStore((state) => state.apply);
+  const progress = useProgress((state) => state.apply);
+  return (
+    <ProgressButton
+      fullWidth
+      className={classes.apply}
+      leftSection={<IconPlayerPlayFilled size={14} />}
+      progress={progress}
+      task="Applying"
+      disabled={disabled}
+      onClick={() => void apply()}
+    >
+      Apply
+    </ProgressButton>
+  );
 }
 
 export function SettingsPanel({ live, children }: Props) {
@@ -78,18 +98,7 @@ export function SettingsPanel({ live, children }: Props) {
           ),
       )}
 
-      {!live && (
-        <Button
-          fullWidth
-          className={classes.apply}
-          leftSection={<IconPlayerPlayFilled size={14} />}
-          loading={state.processing}
-          disabled={!state.inputId || (second && !secondId)}
-          onClick={() => void state.apply()}
-        >
-          Apply
-        </Button>
-      )}
+      {!live && <ApplyButton disabled={!state.inputId || (second && !secondId)} />}
     </section>
   );
 }

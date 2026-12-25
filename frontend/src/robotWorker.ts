@@ -90,7 +90,10 @@ function solve(text: string, bits: number): number {
 
 self.onmessage = ({ data }: MessageEvent<{ puzzle: string; count: number; bits: number }>) => {
   const { puzzle, count, bits } = data;
-  self.postMessage(
-    Array.from({ length: count }, (_, number) => solve(`${puzzle}.${number}.`, bits)),
-  );
+  const answers: number[] = [];
+  while (answers.length < count) {
+    answers.push(solve(`${puzzle}.${answers.length}.`, bits));
+    // The page shows how many there are already.
+    self.postMessage(answers);
+  }
 };

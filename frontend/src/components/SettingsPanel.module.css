@@ -42,6 +42,6 @@
   }
 
   .apply {
-    position: static;
+    position: relative;
   }
 }

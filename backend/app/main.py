@@ -896,7 +896,9 @@ def download_image(
     disposition = f"attachment; filename*=UTF-8''{filename}"
     detail = f"{width} × {height} pixels, {_as_size(len(data))}"
     _note_work(request, "download", format.upper(), detail)
-    return _send(data, media_type, {"Content-Disposition": disposition})
+    # Tells the browser which part of the pieces has arrived.
+    headers = {"Content-Disposition": disposition, "X-File-Size": str(len(data))}
+    return _send(data, media_type, headers)
 
 
 @dataclass(frozen=True)

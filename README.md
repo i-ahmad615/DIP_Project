@@ -183,6 +183,10 @@ Singapore; to move it closer to your users, change `regions` in `backend/vercel.
 5. To compare techniques with each other, open **Compare** and pick up to four images.
 6. Select **Save** to download the full-size image as PNG, JPG, BMP, or TIFF.
 
+While an image is uploaded or saved, the button fills from left to right and shows the
+percentage. For **Apply**, the server cannot tell how far it is, so that button fills by how
+long techniques took before, without a number.
+
 Zoom with the mouse wheel and drag to move. Double-click to fit the image again.
 
 Every page has its own address, so the Back button, bookmarks, and links to a page work:
@@ -283,6 +287,7 @@ frontend/
     App.tsx                 which page is shown before and after the login
     address.ts              the address of every page
     project.ts              names of the group and instructors, contact of the admin
+    progress.ts             how far uploads and techniques are
     store.ts                application state
     session.ts              who is signed in
     api/                    calls to the Python server

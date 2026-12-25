@@ -1,0 +1,24 @@
+.busy {
+  cursor: default;
+}
+
+.rest,
+.done {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  inset: 0;
+}
+
+.rest {
+  background: var(--mantine-color-accent-1);
+  color: var(--mantine-color-accent-9);
+}
+
+.done {
+  background: var(--mantine-color-accent-7);
+  clip-path: inset(0 calc(100% - var(--done)) 0 0);
+  color: #fff;
+}

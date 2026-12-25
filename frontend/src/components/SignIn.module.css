@@ -119,6 +119,13 @@
   font-size: 17px;
 }
 
+.checking {
+  color: #fff;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
 .again {
   align-self: center;
   margin-top: -4px;

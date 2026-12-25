@@ -1,5 +1,5 @@
 import {
-  ActionIcon, Button, Checkbox, Loader, TextInput, UnstyledButton, type TextInputProps,
+  ActionIcon, Button, Checkbox, TextInput, UnstyledButton, type TextInputProps,
 } from '@mantine/core';
 import {
   IconEye, IconEyeOff, IconKeyFilled, IconLockFilled, IconMailFilled, IconUserFilled,
@@ -9,6 +9,7 @@ import { linkTo } from '../address';
 import { askForCode, confirmCode, signIn } from '../api/client';
 import { loadApplication } from '../loadApplication';
 import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
+import { percent } from '../progress';
 import { proveHuman, type Proof } from '../robot';
 import type { SentCode } from '../sentCode';
 import { beginSession, useSession, type Person } from '../session';
@@ -210,20 +211,21 @@ const PROOF_AGE = 9 * 60 * 1000;
 /** The check "I'm not a robot". A tick starts it, and it is ready about a second later. */
 function useRobotCheck() {
   const [ticked, setTicked] = useState(false);
-  const [busy, setBusy] = useState(false);
+  /** The solved part of the puzzle, or null when nothing is going on. */
+  const [done, setDone] = useState<number | null>(null);
   const ready = useRef<{ proof: Promise<Proof>; time: number } | null>(null);
 
   function tick(checked: boolean) {
     setTicked(checked);
     if (!checked || ready.current) return;
-    setBusy(true);
-    const proof = proveHuman();
+    setDone(0);
+    const proof = proveHuman(setDone);
     ready.current = { proof, time: Date.now() };
     proof
       .catch(() => {
         ready.current = null;
       })
-      .finally(() => setBusy(false));
+      .finally(() => setDone(null));
   }
 
   /** Every request needs a new one. */
@@ -233,7 +235,7 @@ function useRobotCheck() {
     return found && Date.now() - found.time < PROOF_AGE ? found.proof : proveHuman();
   }
 
-  return { ticked, busy, tick, take };
+  return { ticked, done, tick, take };
 }
 
 function RobotCheck({ check, error }: { check: ReturnType<typeof useRobotCheck>; error?: string }) {
@@ -249,7 +251,16 @@ function RobotCheck({ check, error }: { check: ReturnType<typeof useRobotCheck>;
         error={error}
         onChange={(event) => check.tick(event.currentTarget.checked)}
       />
-      {check.busy && <Loader size={18} color="#fff" role="status" aria-label="Checking" />}
+      {check.done !== null && (
+        <span
+          className={classes.checking}
+          role="progressbar"
+          aria-label="Checking"
+          aria-valuenow={Math.floor(check.done * 100)}
+        >
+          {percent(check.done)}
+        </span>
+      )}
     </div>
   );
 }
