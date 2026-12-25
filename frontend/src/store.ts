@@ -28,6 +28,10 @@ export const MAX_COMPARE = 4;
 
 export type View = 'workspace' | 'explain' | 'compare' | 'about' | 'users' | 'activity';
 
+/** Pages that have nothing to show without an image. */
+export type ImageView = Extract<View, 'explain' | 'compare'>;
+const needsImage = (view: View): view is ImageView => view === 'explain' || view === 'compare';
+
 /** Pages that are not about the images. */
 export const isPage = (view: View) => ['about', 'users', 'activity'].includes(view);
 
@@ -39,6 +43,8 @@ interface State {
   owner: string | null;
   entries: Entry[];
   view: View;
+  /** A page that was asked for when there was no image yet. */
+  wanted: ImageView | null;
   /** The image on screen. */
   selectedId: string | null;
   /** The images the next technique is applied to. */
@@ -64,7 +70,9 @@ interface Actions {
   openSample: (id: string) => Promise<void>;
   apply: () => Promise<void>;
   select: (id: string) => void;
+  /** Open a page. Without an image, some only open a window that says so. */
   setView: (view: View) => void;
+  setWanted: (view: ImageView | null) => void;
   setPresenting: (presenting: boolean) => void;
   setInput: (id: string) => void;
   setSecond: (id: string | null) => void;
@@ -84,6 +92,7 @@ const INITIAL: State = {
   owner: null,
   entries: [],
   view: 'workspace',
+  wanted: null,
   selectedId: null,
   inputId: null,
   secondId: null,
@@ -114,6 +123,7 @@ function without(state: State, ids: string[]): Partial<State> {
   const inputId = keep(state.inputId) ?? lastUpload ?? entries.at(-1)?.image.id ?? null;
   return {
     entries,
+    view: entries.length === 0 && needsImage(state.view) ? 'workspace' : state.view,
     inputId,
     selectedId: keep(state.selectedId) ?? inputId,
     secondId: keep(state.secondId),
@@ -124,16 +134,17 @@ function without(state: State, ids: string[]): Partial<State> {
 export const useStore = create<State & Actions>()(
   persist(
     (set, get) => {
-      function addUpload(image: ImageInfo, use: 'input' | 'second') {
+      function addUpload(image: ImageInfo, use: 'input' | 'second', wanted: ImageView | null) {
         const entry: Entry = { image, title: image.name, detail: 'Original', origin: null };
         set((state) => ({
           entries: [...state.entries, entry],
+          wanted: null,
           ...(use === 'second' && state.inputId
             ? { secondId: image.id }
             : {
                 inputId: image.id,
                 selectedId: image.id,
-                view: state.view === 'explain' ? 'explain' : 'workspace',
+                view: wanted ?? (state.view === 'explain' ? 'explain' : 'workspace'),
               }),
         }));
       }
@@ -171,11 +182,12 @@ export const useStore = create<State & Actions>()(
         },
 
         upload: async (files, use = 'input') => {
+          const { wanted } = get();
           set({ uploading: true });
           for (const file of files) {
             try {
               const { image, reduced } = await api.uploadImage(file);
-              addUpload(image, use);
+              addUpload(image, use, wanted);
               if (reduced) {
                 notifications.show({
                   title: 'A smaller copy is used',
@@ -194,7 +206,7 @@ export const useStore = create<State & Actions>()(
         openSample: async (id) => {
           set({ uploading: true });
           try {
-            addUpload(await api.openSample(id), 'input');
+            addUpload(await api.openSample(id), 'input', null);
           } catch (error) {
             showError(error);
           }
@@ -263,7 +275,11 @@ export const useStore = create<State & Actions>()(
           }));
         },
 
-        setView: (view) => set({ view }),
+        setView: (view) =>
+          set(({ entries }) =>
+            entries.length === 0 && needsImage(view) ? { wanted: view } : { view, wanted: null },
+          ),
+        setWanted: (wanted) => set({ wanted }),
         setPresenting: (presenting) => set({ presenting }),
         setInput: (inputId) => set({ inputId }),
         setSecond: (secondId) => set({ secondId }),

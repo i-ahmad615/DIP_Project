@@ -107,24 +107,6 @@
   clip-path: inset(50%);
 }
 
-/* The windows for passwords and for deleting. */
-.windowHeader {
-  background: transparent;
-  font-weight: 600;
-}
-
-.question {
-  margin: 0;
-  font-size: 16px;
-}
-
-.buttons {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
-  gap: 8px;
-}
-
 @media (max-width: 900px) {
   .page {
     padding: 24px 18px;

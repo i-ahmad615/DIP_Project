@@ -9,6 +9,7 @@ import { DROP_TYPES, EmptyState } from './EmptyState';
 import { Header } from './Header';
 import { HistogramPanel } from './HistogramPanel';
 import { HistoryStrip } from './HistoryStrip';
+import { ImageNeeded } from './ImageNeeded';
 import { InfoPanel } from './InfoPanel';
 import { SessionTimer } from './SessionTimer';
 import { SettingsPanel } from './SettingsPanel';
@@ -104,6 +105,7 @@ function Content() {
       >
         <div className={classes.dropHint} aria-hidden>Drop images to upload them</div>
       </Dropzone.FullScreen>
+      <ImageNeeded />
     </div>
   );
 }

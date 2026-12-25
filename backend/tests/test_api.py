@@ -322,6 +322,13 @@ def test_the_built_interface_is_served(client):
     assert client.get(script).headers["content-type"].startswith("text/javascript")
 
 
+@pytest.mark.parametrize("path", ["/assets/old-version.js", "/start/none.jpg", "/none"])
+def test_browsers_do_not_keep_that_a_file_is_missing(client, path):
+    response = client.get(path)
+    assert response.status_code == 404
+    assert response.headers["cache-control"] == "no-store"
+
+
 # --- Memory ------------------------------------------------------------------
 
 

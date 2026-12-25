@@ -1,10 +1,11 @@
-import { Button, Modal } from '@mantine/core';
+import { Button } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useState } from 'react';
 import { currentSession } from '../api/client';
 import { leave } from '../leave';
 import { endSession, idleEnd, useSession } from '../session';
-import classes from './UsersView.module.css';
+import { Window } from './Window';
+import classes from './Window.module.css';
 
 /** So long before the end, the page asks whether somebody is still there. */
 const WARNING = 2 * 60_000;
@@ -109,17 +110,13 @@ export function SessionTimer() {
   }, []);
 
   return (
-    <Modal
+    <Window
       opened={left !== null}
       onClose={stay}
-      centered
       title="Are you still there?"
-      classNames={{ content: 'glass-window', header: classes.windowHeader }}
-      overlayProps={{ color: '#3a1c0c', backgroundOpacity: 0.2, blur: 3 }}
       withCloseButton={false}
-      attributes={{ header: { role: 'presentation' } }}
     >
-      <p className={classes.question}>
+      <p className={classes.text}>
         Nobody has used this page for almost {idleMinutes} minutes. You will be logged out and your
         images will be deleted in{' '}
         <strong className="tabular" role="timer">{clock(left ?? 0)}</strong>.
@@ -128,6 +125,6 @@ export function SessionTimer() {
         <Button variant="default" onClick={() => void leave()}>Log out now</Button>
         <Button data-autofocus onClick={stay}>Stay logged in</Button>
       </div>
-    </Modal>
+    </Window>
   );
 }

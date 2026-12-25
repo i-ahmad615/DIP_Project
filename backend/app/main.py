@@ -21,9 +21,11 @@ from fastapi import (
     BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile,
 )  # fmt: skip
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
+from starlette.exceptions import HTTPException as AnyHTTPException
 
 from . import activity as activity_log
 from . import explain, imaging, mail, sessions, shared
@@ -849,6 +851,18 @@ def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
                 shown = run.result.images[list(explain.CHANNELS).index(request.channel)][1]
             picture = _as_url(*imaging.preview(shown, EXPLAIN_SIZE))
     return {**figure, "params": run.params, "picture": picture}
+
+
+@app.exception_handler(AnyHTTPException)
+async def not_a_file(request: Request, error: AnyHTTPException) -> Response:
+    """Never keep the answer that a file is missing.
+
+    While a new version goes online, a file of it can be missing for a few seconds. Browsers
+    keep everything in "/assets" for a year (see vercel.json), so the page would stay broken.
+    """
+    response = await http_exception_handler(request, error)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # Vercel finds these folders when it builds the site, and delivers the files itself. It does

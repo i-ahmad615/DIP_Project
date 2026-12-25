@@ -1,4 +1,4 @@
-import { Button, Checkbox, Modal, PasswordInput, Select, TextInput } from '@mantine/core';
+import { Button, Checkbox, PasswordInput, Select, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useState, type FormEvent } from 'react';
 import { addUser, changeUser, deleteUser, listUsers } from '../api/client';
@@ -7,6 +7,8 @@ import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
 import { useSession } from '../session';
 import { showError } from '../store';
 import classes from './UsersView.module.css';
+import { Window } from './Window';
+import frame from './Window.module.css';
 
 const ROLES = [
   { value: 'user', label: 'User' },
@@ -110,7 +112,7 @@ function NewPassword({ user, onClose }: { user: User; onClose: () => void }) {
         error={error}
         onChange={(event) => setPassword(event.currentTarget.value)}
       />
-      <div className={classes.buttons}>
+      <div className={frame.buttons}>
         <Button variant="default" onClick={onClose}>Cancel</Button>
         <Button type="submit" loading={busy}>Save password</Button>
       </div>
@@ -138,11 +140,11 @@ function DeleteUser({ user, onDeleted, onClose }: {
 
   return (
     <>
-      <p className={classes.question}>
+      <p className={frame.text}>
         {user.username} can no longer log in. This cannot be undone
         {user.email && ', but the same person can sign up again'}.
       </p>
-      <div className={classes.buttons}>
+      <div className={frame.buttons}>
         <Button variant="default" data-autofocus onClick={onClose}>Cancel</Button>
         <Button color="red" loading={busy} onClick={() => void remove()}>Delete user</Button>
       </div>
@@ -267,19 +269,14 @@ export function UsersView() {
           </table>
         )}
       </section>
-      <Modal
+      <Window
         opened={dialog !== null}
         onClose={close}
-        centered
         title={
           dialog?.kind === 'delete'
             ? `Delete ${dialog.user.username}?`
             : `New password for ${dialog?.user.username}`
         }
-        classNames={{ content: 'glass-window', header: classes.windowHeader }}
-        overlayProps={{ color: '#3a1c0c', backgroundOpacity: 0.2, blur: 3 }}
-        closeButtonProps={{ 'aria-label': 'Close' }}
-        attributes={{ header: { role: 'presentation' } }}
       >
         {dialog?.kind === 'password' && <NewPassword user={dialog.user} onClose={close} />}
         {dialog?.kind === 'delete' && (
@@ -291,7 +288,7 @@ export function UsersView() {
             }
           />
         )}
-      </Modal>
+      </Window>
     </div>
   );
 }

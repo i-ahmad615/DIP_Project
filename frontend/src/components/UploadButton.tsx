@@ -4,7 +4,7 @@ import { useStore } from '../store';
 
 export const ACCEPTED = 'image/png,image/jpeg,image/bmp,image/tiff,image/webp,.tif,.tiff,.bmp';
 
-export function UploadButton(props: ButtonProps) {
+export function UploadButton(props: ButtonProps & { 'data-autofocus'?: boolean }) {
   const upload = useStore((state) => state.upload);
   const uploading = useStore((state) => state.uploading);
   return (
