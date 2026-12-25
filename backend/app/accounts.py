@@ -232,6 +232,10 @@ class Accounts:
 
     # Signing in
 
+    def prepare(self) -> None:
+        """Have the accounts at hand before somebody signs in, so that it is fast."""
+        self._read(lambda connection: True, USUAL_AGE)
+
     def sign_in(self, username: str, password: str) -> User | None:
         if len(password) > MAX_PASSWORD:
             return None

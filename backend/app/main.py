@@ -177,8 +177,11 @@ def _start_session(response: Response, user: User) -> None:
 @app.get("/api/session")
 def current_session(request: Request) -> dict:
     """Who is signed in, and whether accounts are used at all."""
-    user = accounts.user_of(request.cookies.get(COOKIE)) if accounts else None
-    return {"accounts": accounts is not None, "user": user and user.describe()}
+    if accounts is None:
+        return {"accounts": False, "user": None}
+    accounts.prepare()
+    user = accounts.user_of(request.cookies.get(COOKIE))
+    return {"accounts": True, "user": user and user.describe()}
 
 
 @app.post("/api/session")

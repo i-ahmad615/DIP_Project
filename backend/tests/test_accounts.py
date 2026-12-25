@@ -329,6 +329,16 @@ def test_online_accounts_are_shared_by_all_server_copies(blob_store):
     assert two.sign_in("student", "secret 1") == student
 
 
+def test_the_accounts_are_ready_before_signing_in(blob_store, client, monkeypatch):
+    monkeypatch.setattr(main, "accounts", server_copy())
+    assert client.get("/api/session").json() == {"accounts": True, "user": None}
+    assert blob_store.data.startswith(b"SQLite format 3")
+    before = len(blob_store.calls)
+    assert client.get("/api/session").status_code == 200
+    assert sign_in(client).status_code == 200
+    assert len(blob_store.calls) == before
+
+
 def test_online_accounts_are_not_read_for_every_request(blob_store):
     accounts = server_copy()
     token = accounts.new_token(accounts.sign_in("admin", PASSWORD))
