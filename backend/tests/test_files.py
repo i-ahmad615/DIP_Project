@@ -49,6 +49,16 @@ def test_an_unknown_address_shows_the_interface_as_not_found(client):
         assert answer.headers["cache-control"] == "no-store"
 
 
+def test_visitors_that_accept_anything_get_the_page_too(client):
+    index = client.get("/", headers=BROWSER).text
+    for address, status in ("/nothing", 404), ("/some/deep/page", 404), ("/about/", 200):
+        answer = client.get(address, headers={"Accept": "*/*"})
+        assert (answer.status_code, answer.text) == (status, index), address
+    for address, accept in ("/api/none", "*/*"), ("/nothing", "application/json"):
+        answer = client.get(address, headers={"Accept": accept})
+        assert answer.headers["content-type"] == "application/json", address
+
+
 def test_a_missing_file_is_not_answered_with_a_page(client):
     for address in "/assets/none.js", "/start/none.webp", "/robots.txt":
         answer = client.get(address)

@@ -1026,6 +1026,16 @@ PAGES = (
 )  # fmt: skip
 
 
+def _asks_for_a_page(request: Request) -> bool:
+    """Whether somebody opens this address, or a page asks for a file or for data."""
+    accept, path = request.headers.get("accept", ""), request.url.path
+    if "text/html" in accept:
+        return True
+    # Search engines and previews of links accept anything. Files have a dot in their name.
+    is_data = path.startswith("/api/") or "." in path.rsplit("/", 1)[-1]
+    return "*/*" in accept and not is_data
+
+
 @app.exception_handler(AnyHTTPException)
 async def not_a_file(request: Request, error: AnyHTTPException) -> Response:
     """Answer an address that is not a file: with a page, or that there is nothing.
@@ -1035,8 +1045,7 @@ async def not_a_file(request: Request, error: AnyHTTPException) -> Response:
     page would stay broken.
     """
     index = STATIC_DIR / "index.html"
-    is_opened = "text/html" in request.headers.get("accept", "")
-    if error.status_code == 404 and is_opened and index.is_file():
+    if error.status_code == 404 and _asks_for_a_page(request) and index.is_file():
         found = request.url.path.rstrip("/") in PAGES
         response = HTMLResponse(index.read_bytes(), 200 if found else 404)
     else:
