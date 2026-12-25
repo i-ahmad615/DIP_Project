@@ -140,7 +140,7 @@ function DeleteUser({ user, onDeleted, onClose }: {
   return (
     <>
       <p className={classes.question}>
-        {user.username} can no longer sign in. This cannot be undone.
+        {user.username} can no longer log in. This cannot be undone.
       </p>
       <div className={classes.buttons}>
         <Button variant="default" data-autofocus onClick={onClose}>Cancel</Button>
@@ -185,7 +185,7 @@ export function UsersView() {
     <div className={classes.page}>
       <h1>Users</h1>
       <p className={classes.intro}>
-        Only people with an account can sign in. Administrators can also open this page.
+        Only people with an account can log in. Administrators can also open this page.
       </p>
       <section aria-labelledby="add-user">
         <h2 id="add-user">Add a user</h2>

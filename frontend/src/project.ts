@@ -20,3 +20,13 @@ export const INSTRUCTORS = [
   { name: 'Mr. Rizwan Rasheed', part: 'Lab' },
   { name: 'Aisha Riaz', part: 'Theory' },
 ];
+
+/** Who helps when somebody cannot log in. */
+export const ADMIN = {
+  name: 'Ahmad Sharjeel',
+  email: 'ahmadsharjeel615@gmail.com',
+  phone: '+92 326 0190421',
+  portfolio: 'https://ahmad-sharjeel-portfolio.vercel.app/',
+  linkedin: 'https://www.linkedin.com/in/i-ahmad615/',
+  github: 'https://github.com/i-ahmad615',
+};

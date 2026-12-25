@@ -43,7 +43,7 @@ function UserMenu() {
       </Menu.Target>
       <Menu.Dropdown>
         <Menu.Item leftSection={<IconLogout size={16} />} onClick={() => void leave()}>
-          Sign out
+          Log out
           <span className={classes.note}>Deletes your images and history</span>
         </Menu.Item>
       </Menu.Dropdown>

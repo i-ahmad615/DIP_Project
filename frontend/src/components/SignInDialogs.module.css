@@ -1,0 +1,144 @@
+.content {
+  border: 1px solid var(--glass-line);
+  background: var(--glass-strong);
+  backdrop-filter: blur(22px) saturate(1.3);
+  border-radius: 14px;
+  color: #fff;
+  font-size: 16px;
+}
+
+.header {
+  padding: 22px 20px 8px 28px;
+  background: transparent;
+}
+
+.title {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.close,
+.copy {
+  color: #fff;
+}
+
+.close:hover,
+.copy:hover {
+  background: rgb(255 255 255 / 16%);
+}
+
+.body {
+  padding: 0 28px 28px;
+}
+
+.body p {
+  margin: 0;
+  line-height: 24px;
+}
+
+.body h3 {
+  margin: 22px 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.body table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.body th,
+.body td {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--glass-line);
+  font-weight: 400;
+  text-align: left;
+}
+
+.body td {
+  text-align: right;
+}
+
+.body tr:last-child > * {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.contacts {
+  margin: 14px 0 0;
+}
+
+.contacts > div {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 12px;
+}
+
+.contacts > div + div {
+  border-top: 1px solid var(--glass-line);
+}
+
+.contacts dt {
+  display: flex;
+  width: 116px;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.contacts dd {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+}
+
+.contacts a {
+  color: #fff;
+  overflow-wrap: anywhere;
+  text-decoration-color: rgb(255 255 255 / 55%);
+  text-underline-offset: 3px;
+}
+
+.contacts a:hover {
+  text-decoration-color: #fff;
+}
+
+.content :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .header {
+    padding: 18px 12px 8px 20px;
+  }
+
+  .body {
+    padding: 0 20px 22px;
+  }
+
+  /* The value goes below its label, so that addresses fit on one line. */
+  .contacts > div {
+    display: block;
+    padding: 7px 0;
+  }
+
+  .contacts dt {
+    width: auto;
+    font-size: 15px;
+  }
+
+  .contacts dd {
+    min-height: 26px;
+    margin-left: 32px;
+  }
+
+  .copy {
+    margin: -14px 0 -6px;
+  }
+}

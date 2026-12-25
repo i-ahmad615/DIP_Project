@@ -1,60 +1,67 @@
 .cover {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
+  position: fixed;
+  overflow: hidden;
   margin: 0;
+  inset: 0;
 }
 
-.picture {
-  position: relative;
-  min-height: 0;
-  flex: 1;
-  background: #1c1512;
-}
-
-.picture img {
+.picture,
+.picture img,
+.targets {
   position: absolute;
   width: 100%;
   height: 100%;
   inset: 0;
+}
+
+.picture img {
   object-fit: cover;
   transition: clip-path 0.35s ease;
 }
 
 .targets {
-  position: absolute;
   display: grid;
-  inset: 0;
   transition: grid-template-columns 0.35s ease;
 }
 
+/* A little darker, so that the card in front stands out. */
+.picture::after {
+  position: absolute;
+  background: rgb(8 14 11 / 22%);
+  content: '';
+  inset: 0;
+  pointer-events: none;
+}
+
 .captions {
+  position: absolute;
   display: grid;
-  padding: 7px 0 0;
-  color: var(--ink-soft);
-  font-size: 14px;
+  padding: 26px 0 12px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 72%) 55%);
+  color: #fff;
+  font-size: 15px;
+  inset: auto 0 0;
   line-height: 18px;
+  pointer-events: none;
+  text-align: center;
   transition: grid-template-columns 0.35s ease;
 }
 
 .captions span {
+  overflow: hidden;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .captions span[data-active] {
-  color: var(--ink);
+  font-weight: 700;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 760px) {
   .captions {
-    font-size: 11.5px;
-    line-height: 14px;
-  }
-
-  .captions span {
-    padding: 0 3px;
+    display: none;
   }
 }
 

@@ -79,6 +79,7 @@ Then sign in as `admin` with that password. The variable is only needed the firs
 - Administrators see the page **Users**. There they add people with a username and a
   password, choose who else is an administrator, set new passwords, and delete accounts.
 - Changing a password ends the sessions of that person. A sign-in lasts seven days.
+- People who forgot their password find the contact of the admin on the login page.
 - If the password of `admin` is forgotten, start the application with a new
   `ADMIN_PASSWORD`. `admin` then gets that password.
 - Signing out deletes the person's images and history from the browser, in all tabs.
@@ -94,7 +95,7 @@ own computer:
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
   smaller JPG copy. TIFF files over 4 MB must be converted first.
 - The server sleeps when nobody uses the site, so the first image after a quiet time
-  takes a moment longer. The sign-in page and the start page do not wait for it.
+  takes a moment longer. The login page and the start page do not wait for it.
 - Several copies of the server can run at the same time, each with its own memory. When
   a copy does not know an image, the browser sends what is needed to make it again.
 - The disk of the server is emptied when it sleeps. The SQLite file with the accounts is
@@ -192,7 +193,7 @@ backend/
 frontend/
   src/
     App.tsx                 page layout
-    project.ts              names of the group, the instructors, and the course
+    project.ts              names of the group and instructors, contact of the admin
     store.ts                application state
     session.ts              who is signed in
     api/                    calls to the Python server

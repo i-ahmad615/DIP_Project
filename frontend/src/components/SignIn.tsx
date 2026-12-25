@@ -1,18 +1,24 @@
-import { Button, PasswordInput, TextInput } from '@mantine/core';
+import { ActionIcon, Button, TextInput, UnstyledButton } from '@mantine/core';
+import { IconEye, IconEyeOff, IconLockFilled, IconUserFilled } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import crest from '../assets/crest.webp';
 import { currentSession, signIn } from '../api/client';
-import { INSTRUCTORS, MEMBERS, PROJECT } from '../project';
+import { PROJECT } from '../project';
 import { useSession } from '../session';
 import { useStore } from '../store';
 import { CoverPicture } from './CoverPicture';
+import { AboutUs, ContactAdmin } from './SignInDialogs';
 import classes from './SignIn.module.css';
 
-function SignInForm() {
+const field = { input: classes.input, section: classes.section, error: classes.error };
+
+function SignInForm({ onContact }: { onContact: () => void }) {
   const { hasAccounts, expired } = useSession();
   const enter = useStore((state) => state.enter);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [visible, setVisible] = useState(false);
+  const [forgot, setForgot] = useState(false);
   const [error, setError] = useState<{ field: 'name' | 'password' | 'all'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -50,15 +56,20 @@ function SignInForm() {
     setBusy(false);
   }
 
+  const nameLabel = hasAccounts ? 'Username' : 'Name or roll number';
+  const Eye = visible ? IconEyeOff : IconEye;
+
   return (
     <form className={classes.form} onSubmit={(event) => void submit(event)} noValidate>
-      <h2>Sign in</h2>
       {expired && !error && (
-        <p className={classes.hint}>Your session has ended. Sign in again to continue.</p>
+        <p className={classes.hint}>Your session has ended. Log in again to continue.</p>
       )}
       <TextInput
-        size="md"
-        label={hasAccounts ? 'Username' : 'Name or roll number'}
+        classNames={field}
+        aria-label={nameLabel}
+        placeholder={nameLabel}
+        rightSection={<IconUserFilled size={20} aria-hidden />}
+        rightSectionWidth={56}
         name="username"
         autoComplete="username"
         autoCapitalize="none"
@@ -69,61 +80,84 @@ function SignInForm() {
         onChange={(event) => setName(event.currentTarget.value)}
       />
       {hasAccounts && (
-        <PasswordInput
-          size="md"
-          label="Password"
+        <TextInput
+          classNames={field}
+          aria-label="Password"
+          placeholder="Password"
+          type={visible ? 'text' : 'password'}
+          rightSection={
+            <>
+              {password && (
+                <ActionIcon
+                  className={classes.eye}
+                  size={32}
+                  aria-label={visible ? 'Hide password' : 'Show password'}
+                  onClick={() => setVisible(!visible)}
+                >
+                  <Eye size={20} />
+                </ActionIcon>
+              )}
+              <IconLockFilled size={20} aria-hidden />
+            </>
+          }
+          rightSectionPointerEvents="all"
+          rightSectionWidth={password ? 92 : 56}
           name="password"
           autoComplete="current-password"
+          autoCapitalize="none"
+          spellCheck={false}
           value={password}
           error={error?.field === 'password' && error.text}
           onChange={(event) => setPassword(event.currentTarget.value)}
         />
       )}
+      {hasAccounts && (
+        <UnstyledButton
+          className={classes.forgot}
+          aria-expanded={forgot}
+          aria-controls="forgot-password"
+          onClick={() => setForgot(!forgot)}
+        >
+          Forgot password?
+        </UnstyledButton>
+      )}
+      <div id="forgot-password" className={classes.help} hidden={!forgot}>
+        <p>The admin can set a new password for you.</p>
+        <Button classNames={{ root: classes.contact }} onClick={onContact}>Contact admin</Button>
+      </div>
       {error?.field === 'all' && <p role="alert" className={classes.error}>{error.text}</p>}
-      <Button type="submit" size="md" loading={busy}>Sign in</Button>
+      <Button type="submit" classNames={{ root: classes.submit }} loading={busy}>Login</Button>
     </form>
   );
 }
 
-/** The title slide of the project, with the sign-in form. */
+/** The login card, in front of a photo that shows what the project does. */
 export function SignIn() {
+  const [dialog, setDialog] = useState<'about' | 'contact' | null>(null);
+  const close = () => setDialog(null);
+
   return (
-    <main className={classes.slide}>
-      <header className={classes.title}>
-        <img src={crest} alt="Crest of Lahore Garrison University" width={104} height={104} />
-        <p className={classes.university}>
-          <strong>{PROJECT.university}</strong>
-          {PROJECT.department}
-        </p>
-        <h1>{PROJECT.title}</h1>
-        <p className={classes.course}>
-          {PROJECT.course}, {PROJECT.class}
-        </p>
-      </header>
-      <div className={classes.cover}><CoverPicture /></div>
-      <div className={classes.entry}><SignInForm /></div>
-      <footer className={classes.people}>
-        <section>
-          <h2>Presented by</h2>
-          <ul className={classes.members}>
-            {MEMBERS.map(({ name, roll }) => (
-              <li key={roll}>
-                {name} <span className="tabular">{roll}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section>
-          <h2>Instructors</h2>
-          <ul>
-            {INSTRUCTORS.map(({ name, part }) => (
-              <li key={name}>
-                {name} <span>{part}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </footer>
-    </main>
+    <>
+      <main className={classes.page}>
+        <CoverPicture />
+        <div className={classes.card}>
+          <header className={classes.project}>
+            <img src={crest} alt="Crest of Lahore Garrison University" width={68} height={68} />
+            <p>
+              {PROJECT.university}
+              <strong>{PROJECT.title}</strong>
+            </p>
+          </header>
+          <h1>Login</h1>
+          <SignInForm onContact={() => setDialog('contact')} />
+          <p className={classes.about}>
+            Who made this project?{' '}
+            <UnstyledButton onClick={() => setDialog('about')}>About us</UnstyledButton>
+          </p>
+        </div>
+      </main>
+      <AboutUs opened={dialog === 'about'} onClose={close} />
+      <ContactAdmin opened={dialog === 'contact'} onClose={close} />
+    </>
   );
 }

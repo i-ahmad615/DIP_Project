@@ -20,7 +20,7 @@ const BANDS = [
 /** How many times wider a band gets while it is pointed at. */
 const WIDE = 3.2;
 
-/** One photo in vertical bands, each showing what a technique makes of it. */
+/** Fills the page with one photo in vertical bands, each processed by another technique. */
 export function CoverPicture() {
   const [active, setActive] = useState<number | null>(null);
   const widths = BANDS.map((_, index) => (index === active ? WIDE : 1));

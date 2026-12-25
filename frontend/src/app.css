@@ -10,6 +10,10 @@
   --accent-soft: #e8f4ed;
   /* The red of the crest. It marks the pixel that is being explained. */
   --mark: #d3202f;
+  /* The login card and its windows. Dark enough for white text on any photo. */
+  --glass: rgb(16 24 20 / 50%);
+  --glass-strong: rgb(16 24 20 / 66%);
+  --glass-line: rgb(255 255 255 / 26%);
 }
 
 /* Darker than the defaults, so that hints and errors are easy to read. */
@@ -50,4 +54,11 @@ body {
 .mantine-ActionIcon-root:disabled {
   background: transparent;
   opacity: 0.45;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: #26302b;
+    --glass-strong: #26302b;
+  }
 }
