@@ -1,0 +1,7 @@
+# Settings for Vercel. The packages are listed in requirements.txt.
+
+# The files of the interface are public, so Vercel can deliver them itself. Otherwise it
+# leaves them to the Python server, because of the sign-in check for "/api", and the page
+# then has to wait until the server has started.
+[tool.vercel.fastapi.static]
+cdn = true
