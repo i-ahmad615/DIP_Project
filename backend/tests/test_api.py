@@ -1,5 +1,6 @@
 """The routes, from upload to download."""
 
+import base64
 import io
 import json
 import re
@@ -251,6 +252,29 @@ def test_previews_of_binary_images_are_exact(client):
     preview = client.get(f"/api/images/{image_id}/view?size=1600")
     assert preview.headers["content-type"] == "image/png"
     assert np.array_equal(decode(preview), decode(exact))
+
+
+def test_new_images_bring_their_preview_and_histogram(client, color):
+    uploaded = upload(client, png(color)).json()
+    sample = client.post("/api/samples/coffee").json()
+    request = {"operation": "canny", "image_id": sample["id"]}
+    result = process(client, request).json()["outputs"][0]["image"]
+    for image in (uploaded, sample, result):
+        address = f"/api/images/{image['id']}"
+        view = client.get(f"{address}/view?size={main.PREVIEW_SIZE}")
+        content = base64.b64encode(view.content).decode()
+        assert image["preview"] == f"data:{view.headers['content-type']};base64,{content}"
+        assert image["histogram"] == client.get(f"{address}/histogram").json()
+
+
+def test_previews_are_left_out_of_a_response_that_would_be_too_large(
+    client, color, monkeypatch
+):
+    monkeypatch.setattr(main, "MAX_PREVIEW_BYTES", 100)
+    image = upload(client, png(color)).json()
+    assert image["preview"] is None
+    assert set(image["histogram"]) == {"gray", "red", "green", "blue"}
+    assert client.get(f"/api/images/{image['id']}/view?size=1600").status_code == 200
 
 
 @pytest.mark.parametrize("file_format", imaging.SAVE_FORMATS)

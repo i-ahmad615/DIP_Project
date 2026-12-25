@@ -75,7 +75,7 @@ export interface ProcessRequest {
 }
 
 export interface ProcessResponse {
-  outputs: { label: string; image: ImageInfo }[];
+  outputs: { label: string; image: NewImage }[];
   notes: string[];
   params: Params;
   elapsed_ms: number;
@@ -83,5 +83,8 @@ export interface ProcessResponse {
 
 export type Channel = 'gray' | 'red' | 'green' | 'blue';
 export type Histogram = { gray: number[] } & Partial<Record<Channel, number[]>>;
+
+/** A new image as the server sends it, with what the screen shows of it. */
+export type NewImage = ImageInfo & { histogram: Histogram; preview: string | null };
 
 export type SaveFormat = 'png' | 'jpg' | 'bmp' | 'tiff';

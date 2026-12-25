@@ -1,8 +1,9 @@
 import { fitUpload } from './fitUpload';
-import { addHistory, historyOf, remember } from './history';
+import { addHistory, historyOf, previewUrl, remember, shownOf, type Shown } from './history';
 import type {
   Histogram,
   ImageInfo,
+  NewImage,
   Operation,
   ProcessRequest,
   ProcessResponse,
@@ -74,22 +75,39 @@ async function sendAbout(
   const uploads = history.filter((step) => 'file' in step);
   const size = uploads.reduce((sum, step) => sum + step.file.size, 0);
   const limit = uploads.length > 0 ? await requestLimit() : null;
-  if (limit !== null && size > limit) {
-    // Too much for one request, so the files go first, one at a time.
-    for (const step of uploads) {
+  const separate = limit !== null && size > limit;
+  if (separate) history = history.filter((step) => !('file' in step));
+  addHistory(form, history);
+  const repeat = () => send(path, { method: 'POST', body: form });
+  if (!separate) return repeat();
+
+  // Too much for one request, so the files go first, one at a time. They can reach
+  // different copies of the server, so this is repeated until one copy has them all.
+  for (const round of [uploads, uploads, uploads.toReversed()]) {
+    for (const step of round) {
       const part = new FormData();
       addHistory(part, [step]);
       await send('/api/restore', { method: 'POST', body: part });
     }
-    history = history.filter((step) => !('file' in step));
+    try {
+      return await repeat();
+    } catch (error) {
+      if (!(error instanceof LostImageError)) throw error;
+    }
   }
-  addHistory(form, history);
-  return send(path, { method: 'POST', body: form });
+  return repeat();
 }
 
 /** The techniques and samples. A ready-made file, so it does not wait for Python. */
 export const loadCatalog = () =>
   json<{ operations: Operation[]; samples: Sample[] }>('/start/catalog.json');
+
+/** Separate the details of a new image from what the screen shows of it. */
+async function unpack({ histogram, preview, ...image }: NewImage) {
+  const blob = preview === null ? null : await (await fetch(preview)).blob();
+  const shown: Shown = { histogram, preview: blob };
+  return { image: image as ImageInfo, shown };
+}
 
 /** Upload a file, or a smaller copy of it when the server cannot take it whole. */
 export async function uploadImage(original: File) {
@@ -101,14 +119,14 @@ export async function uploadImage(original: File) {
     : new File([await original.arrayBuffer()], original.name, { type: original.type });
   const body = new FormData();
   body.append('file', file);
-  const image = await json<ImageInfo>('/api/images', { method: 'POST', body });
-  remember([image.id], { file });
+  const { image, shown } = await unpack(await json('/api/images', { method: 'POST', body }));
+  remember([image.id], { file }, [shown]);
   return { image, reduced };
 }
 
 export async function openSample(sample: string) {
-  const image = await json<ImageInfo>(`/api/samples/${sample}`, { method: 'POST' });
-  remember([image.id], { sample });
+  const { image, shown } = await unpack(await json(`/api/samples/${sample}`, { method: 'POST' }));
+  remember([image.id], { sample }, [shown]);
   return image;
 }
 
@@ -118,8 +136,10 @@ export async function processImage(request: ProcessRequest) {
   const inputs = [request.image_id, request.second_image_id].filter((id) => id !== null);
   const response = await sendAbout(inputs, '/api/process', { request: JSON.stringify(request) });
   const result = (await response.json()) as ProcessResponse;
-  remember(result.outputs.map((output) => output.image.id), { process: request });
-  return result;
+  const images = await Promise.all(result.outputs.map((output) => unpack(output.image)));
+  remember(images.map(({ image }) => image.id), { process: request }, images.map(({ shown }) => shown));
+  const outputs = result.outputs.map(({ label }, index) => ({ label, image: images[index].image }));
+  return { ...result, outputs };
 }
 
 export const sampleUrl = (id: string) => `/start/${id}.jpg`;
@@ -127,6 +147,13 @@ export const sampleUrl = (id: string) => `/start/${id}.jpg`;
 /** Address of a light preview, or of the exact pixels when there is no size. */
 export const viewUrl = (id: string, size?: number) =>
   `/api/images/${id}/view${size ? `?size=${size}` : ''}`;
+
+/** Longest side of the previews that the server sends along with new images. */
+export const PREVIEW_SIZE = 1600;
+
+/** Address of a view that is already in the browser, if it is large enough. */
+export const localView = (id: string, size?: number) =>
+  size && size <= PREVIEW_SIZE ? previewUrl(id) : undefined;
 
 const restoredViews = new Map<string, Promise<string>>();
 
@@ -147,6 +174,8 @@ export function restoreView(id: string, size?: number): Promise<string> {
 const histograms = new Map<string, Promise<Histogram>>();
 
 export function getHistogram(id: string): Promise<Histogram> {
+  const shown = shownOf(id);
+  if (shown) return Promise.resolve(shown.histogram);
   let request = histograms.get(id);
   if (!request) {
     request = sendAbout([id], `/api/images/${id}/histogram`).then((response) => response.json());

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import mimetypes
 import os
 import re
@@ -42,6 +43,10 @@ for suffix, media_type in {
 ON_VERCEL = "VERCEL" in os.environ
 MAX_REQUEST_FILES = 4_300_000 if ON_VERCEL else None
 MEMORY_LIMIT = (512 if ON_VERCEL else 1024) * 1024 * 1024
+
+# Previews that are sent along with new images. The interface uses the same size.
+PREVIEW_SIZE = 1600
+MAX_PREVIEW_BYTES = 2_000_000
 
 app = FastAPI(title="Digital Image Enhancement and Analysis System")
 store = ImageStore(MEMORY_LIMIT)
@@ -133,6 +138,26 @@ def _send(data: bytes, media_type: str, headers: dict[str, str]) -> StreamingRes
     return StreamingResponse(pieces, media_type=media_type, headers=headers)
 
 
+def _present(images: list[StoredImage]) -> list[dict]:
+    """Describe new images together with what the screen shows of them.
+
+    The preview and histogram are sent along, because a separate request for them
+    could reach a copy of the server that does not have the image. Previews that
+    would make the response too large are left out. The browser then asks for them.
+    """
+    described = []
+    left = MAX_PREVIEW_BYTES
+    for image in images:
+        data, media_type = image.preview(PREVIEW_SIZE)
+        preview = None
+        if len(data) <= left:
+            left -= len(data)
+            preview = f"data:{media_type};base64,{base64.b64encode(data).decode()}"
+        histogram = imaging.histogram(image.pixels)
+        described.append({**image.describe(), "histogram": histogram, "preview": preview})
+    return described
+
+
 @app.get("/api/limits")
 def limits() -> dict[str, int | None]:
     """The most bytes of files that one request may carry."""
@@ -142,7 +167,7 @@ def limits() -> dict[str, int | None]:
 @app.post("/api/samples/{sample_id}", status_code=201)
 def open_sample(sample_id: str) -> dict:
     image = _read_upload(f"{sample_id}.png", _read_sample(sample_id))
-    return store.add_all([image])[0].describe()
+    return _present(store.add_all([image]))[0]
 
 
 def _read_sample(sample_id: str) -> bytes:
@@ -153,7 +178,7 @@ def _read_sample(sample_id: str) -> bytes:
 
 @app.post("/api/images", status_code=201)
 def upload_image(file: UploadFile) -> dict:
-    return store.add_all([_read_file(file)])[0].describe()
+    return _present(store.add_all([_read_file(file)]))[0]
 
 
 @app.post("/api/restore", status_code=204, dependencies=[Depends(restore)])
@@ -254,10 +279,10 @@ def _run(request: ProcessRequest) -> Run:
 @app.post("/api/process", dependencies=[Depends(restore)])
 def process(request: Annotated[Json[ProcessRequest], Form()]) -> dict:
     run = _run(request)
-    images = store.add_all(run.images)
+    images = _present(store.add_all(run.images))
     return {
         "outputs": [
-            {"label": label, "image": image.describe()}
+            {"label": label, "image": image}
             for label, image in zip(run.labels, images)
         ],
         "notes": run.notes,

@@ -104,9 +104,9 @@ Good to know:
 - In the image information, *Contrast* is the standard deviation of the brightness.
 - Images are limited to 40 MB and 50 megapixels. 16-bit images are converted to 8-bit,
   and transparent areas become white.
-- The server keeps images in memory only. The browser keeps the uploaded files, so that
-  the page can be reloaded. It deletes them when you remove the images, and clears
-  leftovers older than a day the next time the page is opened.
+- The server keeps images in memory only. The browser keeps the uploaded files and the
+  previews, so that the page can be reloaded. It deletes them when you remove the images,
+  and clears leftovers older than a day the next time the page is opened.
 
 ## Project structure
 

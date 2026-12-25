@@ -1,12 +1,13 @@
 import { Loader } from '@mantine/core';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { PREVIEW_SIZE } from '../api/client';
 import type { Entry } from '../store';
 import classes from './ImagePane.module.css';
 import { ServerImage } from './ServerImage';
 import { useSize, type ZoomControl } from './useZoom';
 
 /** Longest sides of the previews, lightest first. */
-const PREVIEW_SIZES = [1600, 4096];
+const PREVIEW_SIZES = [PREVIEW_SIZE, 4096];
 /** From this scale on, single pixels can be seen. */
 const PIXELS_VISIBLE = 1.6;
 

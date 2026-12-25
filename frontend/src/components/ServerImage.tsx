@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from 'react';
-import { restoreView, viewUrl } from '../api/client';
+import { localView, restoreView, viewUrl } from '../api/client';
 
 interface Props extends Omit<ComponentProps<'img'>, 'src' | 'onError'> {
   imageId: string;
@@ -9,7 +9,7 @@ interface Props extends Omit<ComponentProps<'img'>, 'src' | 'onError'> {
   onLost?: () => void;
 }
 
-/** An image from the server, made again if the server no longer has it. */
+/** A preview kept in the browser, or else an image from the server. */
 export function ServerImage({ imageId, size, onLost, alt, ...props }: Props) {
   const address = viewUrl(imageId, size);
   const [restored, setRestored] = useState({ address: '', url: '' });
@@ -22,6 +22,7 @@ export function ServerImage({ imageId, size, onLost, alt, ...props }: Props) {
     );
   }
 
-  const src = restored.address === address ? restored.url : address;
+  const src =
+    restored.address === address ? restored.url : (localView(imageId, size) ?? address);
   return <img {...props} src={src} alt={alt} onError={restore} />;
 }
