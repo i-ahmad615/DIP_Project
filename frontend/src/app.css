@@ -1,25 +1,35 @@
 :root {
   --panel: #ffffff;
-  --shade: #f3f5f4;
-  --mat: #e6e9e8;
-  --line: #dde2df;
-  --line-strong: #c3cbc7;
+  --shade: rgb(24 33 29 / 6%);
+  --mat: rgb(24 33 29 / 9%);
+  --line: rgb(24 33 29 / 13%);
+  --line-strong: rgb(24 33 29 / 26%);
   --ink: #18211d;
-  --ink-soft: #55615b;
+  --ink-soft: #46524c;
   --accent: #007a3d;
-  --accent-soft: #e8f4ed;
+  /* For green text, which needs more contrast on glass. */
+  --accent-ink: #00602f;
+  --accent-soft: rgb(0 122 61 / 13%);
   /* The red of the crest. It marks the pixel that is being explained. */
   --mark: #d3202f;
+  /* White glass for the pages. The second one is for menus, which lie over text. */
+  --glass: rgb(255 255 255 / 68%);
+  --glass-strong: rgb(255 255 255 / 86%);
+  --glass-edge: rgb(255 255 255 / 80%);
+  --field: rgb(255 255 255 / 60%);
   /* The login card and its windows. Dark enough for white text on any photo. */
-  --glass: rgb(16 24 20 / 50%);
-  --glass-strong: rgb(16 24 20 / 66%);
-  --glass-line: rgb(255 255 255 / 26%);
+  --night: rgb(16 24 20 / 50%);
+  --night-strong: rgb(16 24 20 / 66%);
+  --night-line: rgb(255 255 255 / 26%);
 }
 
 /* Darker than the defaults, so that hints and errors are easy to read. */
 :root[data-mantine-color-scheme] {
   --mantine-color-dimmed: var(--ink-soft);
-  --mantine-color-error: #b3261e;
+  --mantine-color-error: #a81f18;
+  --mantine-color-default: var(--field);
+  --mantine-color-default-hover: rgb(255 255 255 / 92%);
+  --mantine-color-default-border: var(--line-strong);
 }
 
 html,
@@ -30,10 +40,40 @@ body,
 
 body {
   margin: 0;
-  background: var(--panel);
+  background: #ece2da;
   color: var(--ink);
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
+}
+
+/* The photo of the login page, made brighter with a gamma curve. */
+body::before {
+  position: fixed;
+  z-index: -1;
+  background: url('./assets/cover/daylight.webp') center / cover;
+  content: '';
+  inset: 0;
+}
+
+/*
+ * Shows a copy of the photo that is already blurred, in the same place as the photo itself.
+ * With backdrop-filter, dragging the slider is slow on computers without a graphics card.
+ */
+.glass {
+  border: 1px solid var(--glass-edge);
+  background:
+    linear-gradient(var(--glass) 0 0),
+    url('./assets/cover/frosted.webp') center / cover fixed;
+  border-radius: 18px;
+  box-shadow: 0 8px 30px rgb(58 28 12 / 16%);
+}
+
+/* Phones and tablets are fast enough, and some of them cannot fix a background in place. */
+@media (hover: none), (max-width: 900px) {
+  .glass {
+    background: var(--glass);
+    backdrop-filter: blur(24px) saturate(0.85);
+  }
 }
 
 .muted {
@@ -56,9 +96,52 @@ body {
   opacity: 0.45;
 }
 
+/* Everything that opens above a page is made of the same glass. */
+body .glass-window,
+body .mantine-Popover-dropdown,
+body .mantine-Menu-dropdown,
+body .mantine-Notification-root {
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-strong);
+  backdrop-filter: blur(18px) saturate(0.85);
+  border-radius: 16px;
+  box-shadow: 0 10px 34px rgb(58 28 12 / 24%);
+}
+
+body .mantine-Tooltip-tooltip {
+  background: var(--panel);
+  box-shadow: 0 3px 14px rgb(58 28 12 / 26%);
+  color: var(--ink);
+}
+
+body .mantine-SegmentedControl-root {
+  background: rgb(24 33 29 / 8%);
+}
+
+body .mantine-Slider-track::before {
+  background: rgb(24 33 29 / 22%);
+}
+
+:root[data-mantine-color-scheme] .mantine-Input-wrapper[data-variant='default'] {
+  --input-bd: var(--line-strong);
+  --input-bg: var(--field);
+}
+
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --glass: #26302b;
-    --glass-strong: #26302b;
+    --glass: #f8f7f5;
+    --glass-strong: #fff;
+    --night: #26302b;
+    --night-strong: #26302b;
+  }
+}
+
+/* Without the blur, the photo would disturb the text. */
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass: rgb(255 255 255 / 90%);
+    --glass-strong: #fff;
+    --night: rgb(16 24 20 / 84%);
+    --night-strong: rgb(16 24 20 / 94%);
   }
 }

@@ -13,11 +13,12 @@
   gap: 10px;
   padding: 5px 10px 5px 6px;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  background: var(--field);
+  border-radius: 16px;
 }
 
 .target:hover {
-  border-color: #9aa5a0;
+  border-color: rgb(24 33 29 / 45%);
 }
 
 .target:focus-visible {
@@ -33,7 +34,7 @@
   width: 36px;
   height: 36px;
   flex: none;
-  border-radius: 4px;
+  border-radius: 10px;
   background: var(--mat);
   object-fit: cover;
 }
@@ -62,6 +63,6 @@
 
 .error {
   margin: 5px 0 0;
-  color: #b42a21;
+  color: var(--mantine-color-error);
   font-size: 14px;
 }

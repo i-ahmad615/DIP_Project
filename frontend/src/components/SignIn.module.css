@@ -14,8 +14,8 @@
   max-width: 440px;
   box-sizing: border-box;
   padding: 26px 44px 28px;
-  border: 1px solid var(--glass-line);
-  background: var(--glass);
+  border: 1px solid var(--night-line);
+  background: var(--night);
   backdrop-filter: blur(18px) saturate(1.6);
   border-radius: 16px;
   box-shadow: 0 18px 60px rgb(0 0 0 / 38%);

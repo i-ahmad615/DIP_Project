@@ -68,7 +68,6 @@
 .side {
   display: grid;
   height: 100%;
-  background: var(--panel);
   gap: 2px;
   grid-template-columns: 1fr 1fr;
 }

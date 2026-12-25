@@ -17,7 +17,6 @@
   display: grid;
   min-height: 0;
   flex: 1;
-  background: var(--line);
   gap: 1px;
   grid-auto-rows: minmax(0, 1fr);
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -36,7 +35,7 @@
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 .tileHeader {

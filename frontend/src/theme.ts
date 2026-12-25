@@ -13,11 +13,15 @@ export const theme = createTheme({
   fontFamily: "'Source Sans 3 Variable', 'Segoe UI', system-ui, sans-serif",
   fontSizes: { xs: '13px', sm: '15px', md: '16px', lg: '18px', xl: '21px' },
   headings: { fontFamily: 'inherit', fontWeight: '600' },
-  defaultRadius: 4,
+  defaultRadius: 10,
   cursorType: 'pointer',
   components: {
     Tooltip: { defaultProps: { openDelay: 350, withArrow: true, fz: 13 } },
-    ActionIcon: { defaultProps: { variant: 'subtle', color: 'gray' } },
+    ActionIcon: { defaultProps: { variant: 'subtle', color: 'gray', radius: 'xl' } },
+    Button: { defaultProps: { radius: 'xl' } },
+    Checkbox: { defaultProps: { radius: 5 } },
+    Input: { defaultProps: { radius: 'xl' } },
+    SegmentedControl: { defaultProps: { radius: 'xl' } },
   },
 });
 

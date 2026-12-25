@@ -272,6 +272,8 @@ export function UsersView() {
             ? `Delete ${dialog.user.username}?`
             : `New password for ${dialog?.user.username}`
         }
+        classNames={{ content: 'glass-window', header: classes.windowHeader }}
+        overlayProps={{ color: '#3a1c0c', backgroundOpacity: 0.2, blur: 3 }}
         closeButtonProps={{ 'aria-label': 'Close' }}
         attributes={{ header: { role: 'presentation' } }}
       >

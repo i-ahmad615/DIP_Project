@@ -91,16 +91,16 @@
   right: 12px;
   margin: 0;
   padding: 0 4px;
-  background: rgb(255 255 255 / 85%);
+  background: rgb(255 255 255 / 70%);
+  border-radius: 6px;
   font-size: 12px;
 }
 
 .tooltip {
   padding: 7px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
   background: var(--panel);
-  box-shadow: 0 4px 12px rgb(27 36 48 / 10%);
+  border-radius: 10px;
+  box-shadow: 0 3px 14px rgb(58 28 12 / 26%);
   font-size: 13px;
   line-height: 18px;
 }
@@ -130,7 +130,7 @@
 .table thead th {
   position: sticky;
   top: 0;
-  background: var(--panel);
+  background: #f6f4f2;
 }
 
 .table tbody th {

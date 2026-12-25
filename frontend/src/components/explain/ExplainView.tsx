@@ -151,7 +151,7 @@ export default function ExplainView() {
   };
 
   return (
-    <main className={classes.view} data-presenting={presenting || undefined}>
+    <main className={`${classes.view} glass`} data-presenting={presenting || undefined}>
       {!presenting && <TechniqueNav />}
       <div
         className={classes.center}

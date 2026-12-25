@@ -124,22 +124,22 @@ function Chart({ title, entry, curves }: {
         {curves && (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={curves.rows} margin={{ top: 6, right: 10, bottom: 0, left: 0 }}>
-              <CartesianGrid vertical={false} stroke="#e8ebef" />
+              <CartesianGrid vertical={false} stroke="rgb(24 33 29 / 12%)" />
               <XAxis
                 dataKey="level" type="number" domain={[0, 255]} ticks={LEVELS}
-                tickLine={false} axisLine={{ stroke: '#cbd2da' }} height={20}
-                tick={{ fontSize: 11, fill: '#55606e' }}
+                tickLine={false} axisLine={{ stroke: 'rgb(24 33 29 / 30%)' }} height={20}
+                tick={{ fontSize: 11, fill: '#46524c' }}
               />
               <YAxis
                 domain={[0, curves.scale.max]} allowDataOverflow
                 ticks={[0, curves.scale.max / 2, curves.scale.max]}
                 tickFormatter={(value: number) => `${Number(value.toPrecision(3))}%`}
                 tickLine={false} axisLine={false} width={44}
-                tick={{ fontSize: 11, fill: '#55606e' }}
+                tick={{ fontSize: 11, fill: '#46524c' }}
               />
               <Tooltip
                 content={<ChartTooltip channels={curves.channels} />}
-                cursor={{ stroke: '#8a95a3', strokeWidth: 1 }}
+                cursor={{ stroke: '#6b7771', strokeWidth: 1 }}
                 isAnimationActive={false}
               />
               {curves.channels.map((channel) =>

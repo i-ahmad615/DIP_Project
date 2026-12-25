@@ -62,7 +62,7 @@ export function HistoryStrip() {
   const results = entries.filter((entry) => entry.origin);
 
   return (
-    <section className={classes.strip} aria-label="History">
+    <section className={`${classes.strip} glass`} aria-label="History">
       <div className={classes.header}>
         <h2 className={classes.heading}>History</h2>
         <span className="muted">

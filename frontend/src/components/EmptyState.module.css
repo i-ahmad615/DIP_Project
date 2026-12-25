@@ -1,13 +1,11 @@
 .start {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: clamp(28px, 8vh, 80px) 32px 48px;
+  padding: 40px 44px 36px;
 }
 
 .start h2 {
   margin: 0;
-  font-size: 32px;
-  font-weight: 600;
+  font-size: 34px;
+  font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 40px;
 }
@@ -21,7 +19,7 @@
 }
 
 .start h3 {
-  margin: 48px 0 12px;
+  margin: 34px 0 12px;
   font-size: 18px;
   font-weight: 600;
 }
@@ -44,7 +42,7 @@
 }
 
 .samples button:hover:not(:disabled) {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .samples button:hover:not(:disabled) img {
@@ -54,6 +52,7 @@
 .samples button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 6px;
+  border-radius: 12px;
 }
 
 .samples button:disabled {
@@ -67,12 +66,13 @@
   margin-bottom: 8px;
   aspect-ratio: 4 / 3;
   background: var(--mat);
+  border-radius: 14px;
   object-fit: cover;
 }
 
 @media (max-width: 640px) {
   .start {
-    padding: 24px 16px 40px;
+    padding: 24px 18px 26px;
   }
 
   .start h2 {

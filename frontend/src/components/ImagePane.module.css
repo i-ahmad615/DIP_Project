@@ -28,9 +28,10 @@
   top: 10px;
   max-width: calc(50% - 20px);
   overflow: hidden;
-  padding: 3px 9px;
-  border-radius: 5px;
-  background: rgb(255 255 255 / 94%);
+  padding: 4px 12px;
+  background: rgb(255 255 255 / 76%);
+  backdrop-filter: blur(10px);
+  border-radius: 13px;
   color: var(--ink);
   font-size: 13px;
   font-weight: 600;

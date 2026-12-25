@@ -58,7 +58,7 @@ export function Header({ entry }: { entry: Entry | null }) {
   const admin = useSession((state) => state.admin);
 
   return (
-    <header className={classes.header}>
+    <header className={`${classes.header} glass`}>
       <img src={crest} alt="" width={44} height={44} />
       <div className={classes.name}>
         <p>{PROJECT.university}</p>

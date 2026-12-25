@@ -1,13 +1,11 @@
 .page {
-  max-width: 1000px;
-  margin: 0 auto;
-  padding: 40px 32px 72px;
+  padding: 36px 44px;
 }
 
 .page h1 {
   margin: 0;
-  font-size: 30px;
-  font-weight: 600;
+  font-size: 32px;
+  font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
@@ -102,6 +100,12 @@
   clip-path: inset(50%);
 }
 
+/* The windows for passwords and for deleting. */
+.windowHeader {
+  background: transparent;
+  font-weight: 600;
+}
+
 .question {
   margin: 0;
   font-size: 16px;
@@ -116,7 +120,7 @@
 
 @media (max-width: 900px) {
   .page {
-    padding: 24px 16px 48px;
+    padding: 24px 18px;
   }
 
   .form {

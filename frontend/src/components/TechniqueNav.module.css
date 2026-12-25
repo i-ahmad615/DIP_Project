@@ -1,15 +1,9 @@
+/* Fades out at the top and bottom, where the list goes on. */
 .nav {
   overflow-y: auto;
-  padding: 6px 0 12px;
+  padding: 10px 0 16px;
+  mask-image: linear-gradient(transparent, #000 14px calc(100% - 18px), transparent);
   scrollbar-width: thin;
-
-  /* Shadows at the top and bottom that show only while there is more to scroll. */
-  background:
-    linear-gradient(var(--panel) 40%, transparent) top / 100% 36px no-repeat local,
-    linear-gradient(transparent, var(--panel) 60%) bottom / 100% 36px no-repeat local,
-    linear-gradient(rgb(24 33 29 / 10%), transparent) top / 100% 10px no-repeat scroll,
-    linear-gradient(transparent, rgb(24 33 29 / 14%)) bottom / 100% 12px no-repeat scroll,
-    var(--panel);
 }
 
 .group {
@@ -28,10 +22,12 @@
 
 .item {
   display: block;
-  width: 100%;
-  padding: 3px 8px 3px 39px;
+  width: calc(100% - 16px);
+  margin: 0 8px;
+  padding: 3px 8px 3px 31px;
   border: 0;
   background: none;
+  border-radius: 13px;
   color: var(--ink);
   cursor: pointer;
   font: inherit;
@@ -46,7 +42,6 @@
 
 .item[aria-current] {
   background: var(--accent-soft);
-  box-shadow: inset 3px 0 var(--accent);
   font-weight: 600;
 }
 

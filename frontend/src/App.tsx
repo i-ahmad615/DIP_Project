@@ -24,7 +24,7 @@ const ExplainView = lazy(() => import('./components/explain/ExplainView'));
 function Workspace({ entry }: { entry: Entry }) {
   const comparison = useBefore();
   return (
-    <main className={classes.workspace}>
+    <main className={`${classes.workspace} glass`}>
       <TechniqueNav />
       <div className={classes.center}>
         <Viewer entry={entry} comparison={comparison} />
@@ -41,10 +41,12 @@ function Workspace({ entry }: { entry: Entry }) {
 function View({ entry }: { entry: Entry | null }) {
   const view = useStore((state) => state.view);
   const admin = useSession((state) => state.admin);
-  if (view === 'users' && admin) return <main className={classes.scroll}><UsersView /></main>;
-  if (view === 'about') return <main className={classes.scroll}><AboutView /></main>;
-  if (!entry) return <main className={classes.scroll}><EmptyState /></main>;
-  if (view === 'compare') return <main className={classes.compare}><CompareView /></main>;
+  if (view === 'users' && admin) return <main className={`${classes.page} glass`}><UsersView /></main>;
+  if (view === 'about') return <main className={`${classes.page} glass`}><AboutView /></main>;
+  if (!entry) {
+    return <main className={`${classes.page} glass`} data-centered><EmptyState /></main>;
+  }
+  if (view === 'compare') return <main className={`${classes.compare} glass`}><CompareView /></main>;
   if (view !== 'explain') return <Workspace entry={entry} />;
   return (
     <Suspense fallback={<div className={classes.waiting}><Loader aria-label="Loading" /></div>}>
@@ -78,12 +80,14 @@ function Application() {
   if (status === 'offline') {
     return (
       <div className={classes.message}>
-        <h1>The server is not responding</h1>
-        <p className="muted">
-          Try again in a moment. If the application runs on your own computer, start it
-          with <code>python run.py</code> in the project folder.
-        </p>
-        <Button onClick={() => void start()}>Try again</Button>
+        <main className={`${classes.offline} glass`}>
+          <h1>The server is not responding</h1>
+          <p className="muted">
+            Try again in a moment. If the application runs on your own computer, start it
+            with <code>python run.py</code> in the project folder.
+          </p>
+          <Button onClick={() => void start()}>Try again</Button>
+        </main>
       </div>
     );
   }
@@ -97,13 +101,14 @@ function Application() {
 
   return (
     <div className={classes.app}>
-      {presenting ? <div /> : <Header entry={entry} />}
+      {!presenting && <Header entry={entry} />}
       <View entry={entry} />
       {entry && (view === 'workspace' || view === 'compare') && <HistoryStrip />}
       <Dropzone.FullScreen
         active={view !== 'about' && view !== 'users'}
         accept={DROP_TYPES}
         onDrop={(files) => void upload(files)}
+        classNames={{ fullScreen: classes.dropPage, root: classes.dropArea }}
       >
         <div className={classes.dropHint}>Drop images to upload them</div>
       </Dropzone.FullScreen>
