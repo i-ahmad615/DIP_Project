@@ -287,9 +287,6 @@ export function SignUpForm({ onSent }: { onSent: (code: SentCode) => void }) {
         onChange={(event) => setRoll(event.currentTarget.value)}
       />
       <RobotCheck check={check} error={errors.robot} />
-      <p className={classes.hint}>
-        The admin can see when you log in and which techniques you use.
-      </p>
       <Problem text={errors.all} />
       <Button type="submit" classNames={{ root: classes.submit }} loading={busy}>Send code</Button>
     </form>
