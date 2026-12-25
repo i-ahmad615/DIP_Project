@@ -1,9 +1,6 @@
 fastapi>=0.115
 uvicorn>=0.30
 python-multipart>=0.0.9
-# The online version uses Python 3.12. Above 250 MB in total, it would download the
-# packages again at every start. OpenCV 4.12 is smaller than later releases.
-opencv-python-headless>=4.12,<4.13; python_version == "3.12"
-opencv-python-headless>=4.12; python_version != "3.12"
+opencv-python-headless>=4.12
 numpy>=2.0
 pillow>=10.4
