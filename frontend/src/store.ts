@@ -26,12 +26,14 @@ export interface Entry {
 
 export const MAX_COMPARE = 4;
 
+export type View = 'workspace' | 'explain' | 'compare' | 'about';
+
 interface State {
   status: 'loading' | 'ready' | 'offline';
   operations: Operation[];
   samples: Sample[];
   entries: Entry[];
-  view: 'workspace' | 'compare';
+  view: View;
   /** The image on screen. */
   selectedId: string | null;
   /** The images the next technique is applied to. */
@@ -45,6 +47,8 @@ interface State {
   processing: boolean;
   /** Files above this size are uploaded as a smaller copy. */
   uploadLimit: number | null;
+  /** Full screen for a projector, without the header. */
+  presenting: boolean;
 }
 
 interface Actions {
@@ -53,7 +57,8 @@ interface Actions {
   openSample: (id: string) => Promise<void>;
   apply: () => Promise<void>;
   select: (id: string) => void;
-  setView: (view: State['view']) => void;
+  setView: (view: View) => void;
+  setPresenting: (presenting: boolean) => void;
   setInput: (id: string) => void;
   setSecond: (id: string | null) => void;
   setOperation: (id: string) => void;
@@ -61,6 +66,8 @@ interface Actions {
   resetParams: () => void;
   toggleCompare: (id: string) => void;
   remove: (ids: string[]) => void;
+  /** Forget everything, for the next person at this computer. */
+  clear: () => Promise<void>;
 }
 
 const INITIAL: State = {
@@ -78,6 +85,7 @@ const INITIAL: State = {
   uploading: false,
   processing: false,
   uploadLimit: null,
+  presenting: false,
 };
 
 export function showError(error: unknown) {
@@ -114,7 +122,11 @@ export const useStore = create<State & Actions>()(
           entries: [...state.entries, entry],
           ...(use === 'second' && state.inputId
             ? { secondId: image.id }
-            : { inputId: image.id, selectedId: image.id, view: 'workspace' as const }),
+            : {
+                inputId: image.id,
+                selectedId: image.id,
+                view: state.view === 'explain' ? 'explain' : 'workspace',
+              }),
         }));
       }
 
@@ -239,6 +251,7 @@ export const useStore = create<State & Actions>()(
         },
 
         setView: (view) => set({ view }),
+        setPresenting: (presenting) => set({ presenting }),
         setInput: (inputId) => set({ inputId }),
         setSecond: (secondId) => set({ secondId }),
         setOperation: (operationId) => set({ operationId }),
@@ -275,6 +288,14 @@ export const useStore = create<State & Actions>()(
           set(without(get(), ids));
           forget(ids, get().entries.map((entry) => entry.image.id));
           for (const id of ids) void api.deleteImage(id).catch(() => undefined);
+        },
+
+        clear: async () => {
+          const ids = get().entries.map((entry) => entry.image.id);
+          const { status, operations, samples, uploadLimit } = get();
+          set({ ...INITIAL, status, operations, samples, uploadLimit });
+          forget(ids, []);
+          await Promise.allSettled(ids.map((id) => api.deleteImage(id)));
         },
       };
     },

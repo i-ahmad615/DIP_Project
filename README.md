@@ -2,6 +2,21 @@
 
 A web application for improving and analyzing images. Upload a photo, apply an
 image processing technique, compare the result with the original, and save it.
+For use in class, it also shows how each technique works out single pixels, with
+the real numbers of the image.
+
+This is a term project for the course Digital Image Processing at Lahore Garrison
+University, Department of Computer Sciences (BSCS, 7th semester, Section C).
+
+| Group member | Roll number |
+|---|---|
+| Ahmad Sharjeel | Fa-23/BSCS/085 |
+| Nauman Sajjad | Fa-23/BSCS/086 |
+| Wardah Fatima | Fa-23/BSCS/100 |
+| Areej Zahra | Fa-23/BSCS/110 |
+| Mahwish Abid | Fa-23/BSCS/114 |
+
+Instructors: Mr. Rizwan Rasheed (Lab) and Aisha Riaz (Theory)
 
 The image processing is written in Python with OpenCV and NumPy. The interface
 is written in React.
@@ -44,6 +59,19 @@ interface is included.
 The browser opens at http://127.0.0.1:8000. If that port is in use, choose
 another one with `python run.py --port 8080`.
 
+## Sign-in
+
+The first page asks for a name or roll number, which is shown in the header. The name
+stays in the browser. To let only your class in, set a password in the environment
+variable `ACCESS_PASSWORD` before the server starts. Everybody then signs in with that
+password. Without it, a name is enough.
+
+- Keep the password out of this repository. For the online version, add it in the Vercel
+  project under Settings, Environment Variables, and deploy again.
+- A sign-in lasts seven days. Changing the password ends all of them.
+- Signing out removes the images from the browser, so that the next person at the same
+  computer does not see them.
+
 ## Online version
 
 The application is also online at **https://image-enhancement-system-psi.vercel.app**.
@@ -53,13 +81,13 @@ own computer:
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
   smaller JPG copy. TIFF files over 4 MB must be converted first.
 - The server sleeps when nobody uses the site, so the first image after a quiet time
-  takes a moment longer. The start page does not wait for it.
+  takes a moment longer. The sign-in page and the start page do not wait for it.
 - Several copies of the server can run at the same time, each with its own memory. When
   a copy does not know an image, the browser sends what is needed to make it again.
 
 To put your own copy online, import the repository in Vercel and set the root
-directory to `backend`. No other settings are needed. The server runs in Singapore;
-to move it closer to your users, change `regions` in `backend/vercel.json`.
+directory to `backend`. The class password is the only other setting. The server runs in
+Singapore; to move it closer to your users, change `regions` in `backend/vercel.json`.
 
 ## How to use it
 
@@ -71,6 +99,21 @@ to move it closer to your users, change `regions` in `backend/vercel.json`.
 6. Select **Save** to download the full-size image as PNG, JPG, BMP, or TIFF.
 
 Zoom with the mouse wheel and drag to move. Double-click to fit the image again.
+
+## How it works: for teaching
+
+The page **How it works** takes one place in the image and shows how the technique gets
+from the input values to the result: the pixel values, the kernel or the curve, the
+formula, and the calculation written out.
+
+- Click a place in either image, or move by one pixel with the arrow keys.
+- **Play** works through 25 pixels one after the other.
+- Point at a number in the red frame to see what it is multiplied by.
+- Changed settings take effect right away.
+- **Present** fills the screen for a projector.
+
+The numbers are the ones the application really used. A test works out every technique at
+several places, including the corners, and compares it with the actual result.
 
 ## Techniques
 
@@ -118,6 +161,8 @@ backend/
     catalog.py              list of techniques and samples for the start page
     imaging.py              reading, describing, and writing images
     store.py                images held in memory
+    explain.py              works out single pixels step by step
+    session.py              sign-in with the class password
     operations/             one file per group of techniques
     samples/                sample images
     start/                  ready-made files for the start page
@@ -127,14 +172,18 @@ backend/
 frontend/
   src/
     App.tsx                 page layout
+    project.ts              names of the group, the instructors, and the course
     store.ts                application state
+    session.ts              who is signed in
     api/                    calls to the Python server
-    components/             viewer, settings, histogram, history, and compare
+    components/             sign-in, header, viewer, settings, histogram, and more
+    components/explain/     the page "How it works"
 ```
 
 Each technique is described once, in `backend/app/operations`. The interface
 builds its settings panel from that description, so a new technique needs no
-changes in the frontend. The interface reads the descriptions from
+changes in the frontend. It does need an entry in `FIGURES` in
+`backend/app/explain.py`, which describes its calculation. The interface reads the descriptions from
 `backend/app/start/catalog.json`. `python run.py` writes that file again after a change,
 so start the application once before you commit a new technique.
 

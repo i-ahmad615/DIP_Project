@@ -1,0 +1,59 @@
+.pane {
+  display: flex;
+  min-width: 0;
+  max-width: max(190px, calc((var(--images) - 24px) * var(--ratio)));
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+}
+
+.pane figcaption {
+  overflow: hidden;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane figcaption span {
+  margin-left: 4px;
+  font-weight: 400;
+}
+
+.space {
+  min-height: 0;
+  flex: 1;
+}
+
+.image {
+  position: relative;
+  overflow: hidden;
+  background: var(--mat);
+  cursor: crosshair;
+}
+
+.fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mark {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2.5px solid var(--mark);
+  box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1px #fff;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+@media (max-width: 900px) {
+  .space {
+    max-height: 46vh;
+    flex: none;
+    aspect-ratio: var(--ratio);
+  }
+}

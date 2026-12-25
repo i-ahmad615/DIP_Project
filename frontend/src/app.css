@@ -1,13 +1,15 @@
 :root {
-  --page: #f4f6f8;
   --panel: #ffffff;
-  --mat: #e7eaee;
-  --line: #e1e5ea;
-  --line-strong: #cbd2da;
-  --ink: #1b2430;
-  --ink-soft: #55606e;
-  --accent: #2457c5;
-  --accent-soft: #eef3fd;
+  --shade: #f3f5f4;
+  --mat: #e6e9e8;
+  --line: #dde2df;
+  --line-strong: #c3cbc7;
+  --ink: #18211d;
+  --ink-soft: #55615b;
+  --accent: #007a3d;
+  --accent-soft: #e8f4ed;
+  /* The red of the crest. It marks the pixel that is being explained. */
+  --mark: #d3202f;
 }
 
 html,
@@ -18,15 +20,10 @@ body,
 
 body {
   margin: 0;
-  background: var(--page);
-  color: var(--ink);
-  -webkit-font-smoothing: antialiased;
-}
-
-.panel {
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  color: var(--ink);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
 }
 
 .muted {

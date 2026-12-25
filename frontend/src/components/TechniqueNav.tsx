@@ -22,7 +22,8 @@ const ICONS: Record<string, Icon> = {
   Logical: IconLogicAnd,
 };
 
-function useGroups() {
+/** The techniques by group, in the order of the course. */
+export function useGroups() {
   const operations = useStore((state) => state.operations);
   return useMemo(() => {
     const groups = new Map<string, Operation[]>();
@@ -45,7 +46,7 @@ export function TechniqueNav() {
   }, [operationId]);
 
   return (
-    <nav className={`panel ${classes.nav}`} aria-label="Techniques">
+    <nav className={classes.nav} aria-label="Techniques">
       {groups.map(([group, operations]) => {
         const GroupIcon = ICONS[group] ?? IconAdjustments;
         return (
@@ -73,15 +74,15 @@ export function TechniqueNav() {
   );
 }
 
-/** The same list as a menu, for narrow screens. */
-export function TechniqueSelect() {
+/** The same list as a menu, for where the list does not fit. */
+export function TechniqueSelect({ className }: { className?: string }) {
   const groups = useGroups();
   const operationId = useStore((state) => state.operationId);
   const setOperation = useStore((state) => state.setOperation);
 
   return (
     <Select
-      className={classes.select}
+      className={className}
       label="Technique"
       value={operationId}
       onChange={(id) => id && setOperation(id)}

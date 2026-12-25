@@ -5,6 +5,10 @@
   padding: 14px 16px 16px;
 }
 
+.technique {
+  display: none;
+}
+
 .heading {
   display: flex;
   min-height: 24px;
@@ -14,15 +18,15 @@
 
 .title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 19px;
+  font-weight: 600;
 }
 
 .summary {
   margin: 4px 0 0;
   color: var(--ink-soft);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 15px;
+  line-height: 21px;
 }
 
 .apply {
@@ -33,6 +37,10 @@
 }
 
 @media (max-width: 900px) {
+  .technique {
+    display: block;
+  }
+
   .apply {
     position: static;
   }

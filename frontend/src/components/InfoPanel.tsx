@@ -28,7 +28,7 @@ const ROWS: [string, (image: ImageInfo) => string | null][] = [
 export function InfoPanel({ entry, before }: { entry: Entry; before: Entry | null }) {
   const { origin } = entry;
   return (
-    <section className={`panel ${classes.panel}`} aria-label="Image information">
+    <section className={classes.panel} aria-label="Image information">
       <h2 className={classes.title}>Image information</h2>
       <p className={classes.name} title={entry.image.name}>{entry.image.name}</p>
       <table className={`${classes.table} tabular`}>

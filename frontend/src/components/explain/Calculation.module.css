@@ -1,0 +1,66 @@
+.calculation {
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.row[data-narrow] {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.part {
+  display: flex;
+  align-items: center;
+}
+
+.row[data-narrow] .part {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* As wide as in the calculation of the cell size. */
+.sign {
+  width: 36px;
+  flex: none;
+  font-size: 22px;
+  text-align: center;
+}
+
+.row[data-narrow] .sign {
+  text-align: left;
+}
+
+.kernels {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lines {
+  margin-top: 12px;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  line-height: 25px;
+}
+
+.lines p {
+  margin: 0;
+}
+
+.lines p:last-child {
+  font-weight: 600;
+}
+
+.pair {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 21px;
+  white-space: pre-wrap;
+}

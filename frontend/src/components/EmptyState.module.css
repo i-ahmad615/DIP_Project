@@ -1,95 +1,87 @@
-.empty {
-  display: flex;
-  width: min(760px, 100%);
-  flex-direction: column;
-  margin: auto;
+.start {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(28px, 8vh, 80px) 32px 48px;
 }
 
-.drop {
-  padding: 48px 24px;
-  border: 1.5px dashed var(--line-strong);
-  border-radius: 12px;
-  background: var(--panel);
-  cursor: default;
-  text-align: center;
+.start h2 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 40px;
 }
 
-.drop:hover {
-  background: var(--panel);
+.text {
+  max-width: 60ch;
+  margin: 8px 0 22px;
+  color: var(--ink-soft);
+  font-size: 18px;
+  line-height: 27px;
 }
 
-.drop[data-accept] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.drop h2 {
-  margin: 12px 0 0;
-  font-size: 21px;
-  font-weight: 650;
-}
-
-.drop p {
-  max-width: 400px;
-  margin: 6px auto 20px;
-  font-size: 14px;
-  line-height: 21px;
-}
-
-.or {
-  margin: 28px 0 10px;
-  font-size: 14px;
+.start h3 {
+  margin: 48px 0 12px;
+  font-size: 18px;
   font-weight: 600;
 }
 
 .samples {
   display: grid;
-  gap: 12px;
+  gap: 20px;
   grid-template-columns: repeat(4, 1fr);
 }
 
-.sample {
-  overflow: hidden;
+.samples button {
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
+  border: 0;
+  background: none;
   color: inherit;
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   text-align: left;
 }
 
-.sample:hover:not(:disabled) {
-  border-color: var(--accent);
+.samples button:hover:not(:disabled) {
+  color: var(--accent);
 }
 
-.sample:focus-visible {
+.samples button:hover:not(:disabled) img {
+  outline: 3px solid var(--accent);
+}
+
+.samples button:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: 6px;
 }
 
-.sample:disabled {
+.samples button:disabled {
   cursor: default;
   opacity: 0.6;
 }
 
-.sample img {
+.samples img {
   display: block;
   width: 100%;
+  margin-bottom: 8px;
   aspect-ratio: 4 / 3;
   background: var(--mat);
   object-fit: cover;
 }
 
-.sample span {
-  display: block;
-  padding: 8px 10px;
-}
+@media (max-width: 640px) {
+  .start {
+    padding: 24px 16px 40px;
+  }
 
-@media (max-width: 560px) {
+  .start h2 {
+    font-size: 26px;
+    line-height: 32px;
+  }
+
   .samples {
+    gap: 16px 12px;
     grid-template-columns: repeat(2, 1fr);
   }
 }

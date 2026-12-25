@@ -1,0 +1,158 @@
+.page {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 48px 32px 72px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  margin-bottom: 48px;
+}
+
+.header img {
+  flex: none;
+}
+
+.university {
+  margin: 0;
+  color: var(--accent);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.header h1 {
+  margin: 4px 0 8px;
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.course {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 17px;
+  line-height: 25px;
+}
+
+.page > section {
+  display: grid;
+  padding: 28px 0;
+  border-top: 1px solid var(--line);
+  column-gap: 36px;
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+
+.page h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.page section p {
+  max-width: 66ch;
+  margin: 0 0 14px;
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.page section p:last-child {
+  margin-bottom: 0;
+}
+
+.people {
+  border-collapse: collapse;
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.people th {
+  width: 220px;
+  padding: 0 24px 6px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.people td {
+  padding: 0 0 6px;
+  color: var(--ink-soft);
+}
+
+.techniques {
+  margin: 0;
+  column-gap: 36px;
+  columns: 3;
+}
+
+.techniques > div {
+  padding-bottom: 18px;
+  break-inside: avoid;
+}
+
+.techniques dt {
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.techniques dd {
+  margin: 0;
+}
+
+.techniques button {
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 17px;
+  line-height: 26px;
+  text-align: left;
+}
+
+.techniques button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.techniques button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .page {
+    padding: 24px 16px 48px;
+  }
+
+  .header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+
+  .header img {
+    width: 88px;
+    height: 88px;
+  }
+
+  .header h1 {
+    font-size: 28px;
+  }
+
+  .page > section {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px 0;
+    row-gap: 8px;
+  }
+
+  .techniques {
+    columns: 2;
+    column-gap: 20px;
+  }
+}

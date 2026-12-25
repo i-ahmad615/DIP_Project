@@ -1,0 +1,172 @@
+.slide {
+  display: grid;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  background: var(--panel);
+  column-gap: clamp(40px, 5vw, 88px);
+  grid-template-areas:
+    'cover title'
+    'cover entry'
+    'people entry';
+  grid-template-columns: minmax(0, 58fr) minmax(360px, 42fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.cover {
+  display: flex;
+  min-height: 380px;
+  grid-area: cover;
+}
+
+.title {
+  grid-area: title;
+  padding: clamp(32px, 7vh, 72px) clamp(32px, 5vw, 88px) 0 0;
+}
+
+.title img {
+  display: block;
+}
+
+.university {
+  margin: 18px 0 0;
+  color: var(--ink-soft);
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.university strong {
+  display: block;
+  color: var(--accent);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.title h1 {
+  max-width: 13em;
+  margin: 20px 0 0;
+  font-size: clamp(30px, 2.9vw, 42px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.14;
+  text-wrap: balance;
+}
+
+.course {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-size: 17px;
+}
+
+.entry {
+  grid-area: entry;
+  padding: clamp(28px, 5vh, 48px) clamp(32px, 5vw, 88px) 40px 0;
+}
+
+.form {
+  display: flex;
+  max-width: 380px;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.form h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.hint,
+.error {
+  margin: 0;
+  font-size: 15px;
+}
+
+.hint {
+  color: var(--ink-soft);
+}
+
+.error {
+  color: #b3261e;
+}
+
+.people {
+  display: flex;
+  gap: 24px 64px;
+  grid-area: people;
+  padding: 26px 0 32px clamp(24px, 3vw, 48px);
+}
+
+.people h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.people ul {
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 26px;
+  list-style: none;
+}
+
+.people li {
+  white-space: nowrap;
+}
+
+.people li span {
+  margin-left: 6px;
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.members {
+  column-gap: 40px;
+  columns: 2;
+}
+
+@media (max-width: 1180px) {
+  .people {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 900px) {
+  .slide {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cover {
+    height: 210px;
+    min-height: 0;
+    order: -1;
+  }
+
+  .title,
+  .entry,
+  .people {
+    padding: 24px 20px 0;
+  }
+
+  .title img {
+    width: 72px;
+    height: 72px;
+  }
+
+  .title h1 {
+    font-size: 28px;
+  }
+
+  .form {
+    max-width: none;
+  }
+
+  .people {
+    padding-bottom: 32px;
+  }
+
+  .members {
+    columns: auto;
+  }
+}

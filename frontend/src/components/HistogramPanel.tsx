@@ -226,7 +226,7 @@ export function HistogramPanel({ entry, before }: { entry: Entry; before: Entry 
   }, [earlier, after, rgb]);
 
   return (
-    <section className={`panel ${classes.panel}`} aria-label="Histogram">
+    <section className={classes.panel} aria-label="Histogram">
       <div className={classes.header}>
         <h2 className={classes.title}>Histogram</h2>
         {open && shown === 'rgb' && (

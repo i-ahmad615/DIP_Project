@@ -1,5 +1,7 @@
 import { ActionIcon, Button, SegmentedControl, Tabs, Tooltip } from '@mantine/core';
-import { IconArrowForwardUp, IconLayoutGridAdd, IconLayoutGridRemove } from '@tabler/icons-react';
+import {
+  IconArrowForwardUp, IconGridDots, IconLayoutGridAdd, IconLayoutGridRemove,
+} from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { ReactCompareSlider } from 'react-compare-slider';
 import { findEntry, findOriginal, useStore, type Entry } from '../store';
@@ -48,6 +50,7 @@ export function Viewer({ entry, comparison }: Props) {
   const operations = useStore((state) => state.operations);
   const select = useStore((state) => state.select);
   const setInput = useStore((state) => state.setInput);
+  const setView = useStore((state) => state.setView);
   const isInput = useStore((state) => state.inputId === entry.image.id);
   const compared = useStore((state) => state.compareIds.includes(entry.image.id));
   const toggleCompare = useStore((state) => state.toggleCompare);
@@ -69,7 +72,7 @@ export function Viewer({ entry, comparison }: Props) {
   const zoom = useZoom(entry.origin ? (before?.image.id ?? entry.image.id) : entry.image.id);
 
   return (
-    <section className={`panel ${classes.viewer}`} aria-label="Image viewer">
+    <section className={classes.viewer} aria-label="Image viewer">
       <div className={classes.toolbar}>
         <div className={classes.heading}>
           <h2 className={classes.title}>{operation?.name ?? entry.title}</h2>
@@ -114,6 +117,22 @@ export function Viewer({ entry, comparison }: Props) {
               {compared ? <IconLayoutGridRemove size={17} /> : <IconLayoutGridAdd size={17} />}
             </ActionIcon>
           </Tooltip>
+          {entry.origin && (
+            <Tooltip label="See how single pixels were calculated">
+              <Button
+                size="compact-sm"
+                variant="default"
+                leftSection={<IconGridDots size={15} />}
+                onClick={() => {
+                  // Also brings back the settings that made this result.
+                  select(entry.image.id);
+                  setView('explain');
+                }}
+              >
+                How it works
+              </Button>
+            </Tooltip>
+          )}
           {entry.origin && (
             <Tooltip label="Apply the next technique to this result">
               <Button

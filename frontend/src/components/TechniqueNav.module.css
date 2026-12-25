@@ -1,14 +1,14 @@
 .nav {
   overflow-y: auto;
-  padding: 2px 8px 8px;
+  padding: 6px 0 12px;
   scrollbar-width: thin;
 
   /* Shadows at the top and bottom that show only while there is more to scroll. */
   background:
     linear-gradient(var(--panel) 40%, transparent) top / 100% 36px no-repeat local,
     linear-gradient(transparent, var(--panel) 60%) bottom / 100% 36px no-repeat local,
-    linear-gradient(rgb(27 36 48 / 10%), transparent) top / 100% 10px no-repeat scroll,
-    linear-gradient(transparent, rgb(27 36 48 / 14%)) bottom / 100% 12px no-repeat scroll,
+    linear-gradient(rgb(24 33 29 / 10%), transparent) top / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, rgb(24 33 29 / 14%)) bottom / 100% 12px no-repeat scroll,
     var(--panel);
 }
 
@@ -21,34 +21,32 @@
   align-items: center;
   margin: 0;
   gap: 8px;
-  padding: 2px 8px;
+  padding: 2px 8px 2px 16px;
   color: var(--ink-soft);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 14px;
 }
 
 .item {
   display: block;
   width: 100%;
-  padding: 3px 8px 3px 31px;
+  padding: 3px 8px 3px 39px;
   border: 0;
-  border-radius: 6px;
   background: none;
   color: var(--ink);
   cursor: pointer;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 20px;
   text-align: left;
 }
 
 .item:hover {
-  background: var(--page);
+  background: var(--shade);
 }
 
 .item[aria-current] {
   background: var(--accent-soft);
-  color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
   font-weight: 600;
 }
 
@@ -57,16 +55,8 @@
   outline-offset: -2px;
 }
 
-.select {
-  display: none;
-}
-
 @media (max-width: 900px) {
   .nav {
     display: none;
-  }
-
-  .select {
-    display: block;
   }
 }

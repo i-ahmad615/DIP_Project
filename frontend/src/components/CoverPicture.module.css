@@ -1,0 +1,67 @@
+.cover {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+}
+
+.picture {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: #1c1512;
+}
+
+.picture img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  transition: clip-path 0.35s ease;
+}
+
+.targets {
+  position: absolute;
+  display: grid;
+  inset: 0;
+  transition: grid-template-columns 0.35s ease;
+}
+
+.captions {
+  display: grid;
+  padding: 7px 0 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 18px;
+  transition: grid-template-columns 0.35s ease;
+}
+
+.captions span {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.captions span[data-active] {
+  color: var(--ink);
+}
+
+@media (max-width: 900px) {
+  .captions {
+    font-size: 11.5px;
+    line-height: 14px;
+  }
+
+  .captions span {
+    padding: 0 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picture img,
+  .targets,
+  .captions {
+    transition: none;
+  }
+}

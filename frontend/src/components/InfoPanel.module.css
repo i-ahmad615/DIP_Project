@@ -1,18 +1,19 @@
 .panel {
-  padding: 14px 16px;
+  padding: 14px 16px 18px;
+  border-top: 1px solid var(--line);
 }
 
 .title {
   margin: 0;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .name {
   margin: 2px 0 8px;
   overflow: hidden;
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -20,7 +21,7 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 18px;
 }
 
@@ -46,7 +47,7 @@
 }
 
 .table td[data-changed] {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .notes {
@@ -54,7 +55,7 @@
   padding: 10px 0 0;
   border-top: 1px solid var(--line);
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 18px;
   list-style: none;
 }

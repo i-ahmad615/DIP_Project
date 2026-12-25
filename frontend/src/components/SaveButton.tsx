@@ -75,7 +75,7 @@ export function SaveButton({ entry, compact }: { entry: Entry; compact?: boolean
           <Text size="xs" c="var(--ink-soft)">{HINTS[format]}</Text>
           {format === 'jpg' && (
             <div>
-              <Text size="xs" fw={550} mb={6}>Quality {quality}</Text>
+              <Text size="xs" fw={600} mb={6}>Quality {quality}</Text>
               <Slider
                 size={4} thumbSize={16} label={null} thumbLabel="Quality" mx={8}
                 min={10} max={100} step={5} value={quality} onChange={setQuality}

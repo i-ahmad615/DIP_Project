@@ -1,49 +1,23 @@
-import { Button, Loader, SegmentedControl } from '@mantine/core';
+import { Button, Loader } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import classes from './App.module.css';
+import { AboutView } from './components/AboutView';
 import { CompareView } from './components/CompareView';
 import { DROP_TYPES, EmptyState } from './components/EmptyState';
+import { Header } from './components/Header';
 import { HistogramPanel } from './components/HistogramPanel';
 import { HistoryStrip } from './components/HistoryStrip';
 import { InfoPanel } from './components/InfoPanel';
-import { SaveButton } from './components/SaveButton';
 import { SettingsPanel } from './components/SettingsPanel';
+import { SignIn } from './components/SignIn';
 import { TechniqueNav } from './components/TechniqueNav';
-import { UploadButton } from './components/UploadButton';
 import { useBefore, Viewer } from './components/Viewer';
+import { useSession } from './session';
 import { findEntry, useStore, type Entry } from './store';
 
-function Header({ entry }: { entry: Entry | null }) {
-  const view = useStore((state) => state.view);
-  const setView = useStore((state) => state.setView);
-  const compareCount = useStore((state) => state.compareIds.length);
-
-  return (
-    <header className={classes.header}>
-      <img src="/icon.svg" alt="" width={28} height={28} />
-      <h1 className={classes.name}>Image Enhancement and Analysis</h1>
-      {entry && (
-        <>
-          <SegmentedControl
-            className={classes.views}
-            aria-label="View"
-            value={view}
-            onChange={(value) => setView(value as typeof view)}
-            data={[
-              { value: 'workspace', label: 'Workspace' },
-              { value: 'compare', label: compareCount ? `Compare (${compareCount})` : 'Compare' },
-            ]}
-          />
-          <div className={classes.actions}>
-            <UploadButton variant="default" />
-            {view === 'workspace' && <SaveButton entry={entry} />}
-          </div>
-        </>
-      )}
-    </header>
-  );
-}
+// Brings its own library for formulas, so it is loaded when it is needed.
+const ExplainView = lazy(() => import('./components/explain/ExplainView'));
 
 function Workspace({ entry }: { entry: Entry }) {
   const comparison = useBefore();
@@ -62,10 +36,24 @@ function Workspace({ entry }: { entry: Entry }) {
   );
 }
 
-export function App() {
+function View({ entry }: { entry: Entry | null }) {
+  const view = useStore((state) => state.view);
+  if (view === 'about') return <main className={classes.scroll}><AboutView /></main>;
+  if (!entry) return <main className={classes.scroll}><EmptyState /></main>;
+  if (view === 'compare') return <main className={classes.compare}><CompareView /></main>;
+  if (view === 'workspace') return <Workspace entry={entry} />;
+  return (
+    <Suspense fallback={<div className={classes.waiting}><Loader aria-label="Loading" /></div>}>
+      <ExplainView />
+    </Suspense>
+  );
+}
+
+function Application() {
   const status = useStore((state) => state.status);
   const start = useStore((state) => state.start);
   const view = useStore((state) => state.view);
+  const presenting = useStore((state) => state.presenting);
   const upload = useStore((state) => state.upload);
   const entry = useStore((state) => findEntry(state.entries, state.selectedId));
 
@@ -93,13 +81,11 @@ export function App() {
 
   return (
     <div className={classes.app}>
-      <Header entry={entry} />
-      {!entry && <main className={classes.start}><EmptyState /></main>}
-      {entry && view === 'workspace' && <Workspace entry={entry} />}
-      {entry && view === 'compare' && <main className={classes.compare}><CompareView /></main>}
-      {entry && <HistoryStrip />}
+      {presenting ? <div /> : <Header entry={entry} />}
+      <View entry={entry} />
+      {entry && (view === 'workspace' || view === 'compare') && <HistoryStrip />}
       <Dropzone.FullScreen
-        active={entry !== null}
+        active={view !== 'about'}
         accept={DROP_TYPES}
         onDrop={(files) => void upload(files)}
       >
@@ -107,4 +93,9 @@ export function App() {
       </Dropzone.FullScreen>
     </div>
   );
+}
+
+export function App() {
+  const signedIn = useSession((state) => state.name !== null);
+  return signedIn ? <Application /> : <SignIn />;
 }

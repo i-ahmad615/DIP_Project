@@ -3,22 +3,22 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 8px;
 }
 
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px;
-  font-size: 13px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--line);
 }
 
 .grid {
   display: grid;
   min-height: 0;
   flex: 1;
-  gap: 12px;
+  background: var(--line);
+  gap: 1px;
   grid-auto-rows: minmax(0, 1fr);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -36,6 +36,7 @@
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
+  background: var(--panel);
 }
 
 .tileHeader {
@@ -52,14 +53,14 @@
 
 .text h2 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
   line-height: 20px;
 }
 
 .text p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 18px;
 }
 
@@ -73,7 +74,7 @@
   flex-wrap: wrap;
   gap: 2px 16px;
   padding: 7px 14px;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .empty {
@@ -89,13 +90,13 @@
 .empty h2 {
   margin: 0;
   font-size: 18px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .empty p {
   max-width: 440px;
   margin: 8px 0 20px;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 21px;
 }
 

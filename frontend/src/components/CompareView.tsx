@@ -20,10 +20,10 @@ export function CompareView() {
 
   if (shown.length === 0) {
     return (
-      <div className={`panel ${classes.empty}`}>
+      <div className={classes.empty}>
         <h2>Compare results side by side</h2>
         <p className="muted">
-          Click two to {MAX_COMPARE} images in the history below. They zoom and move together,
+          Click 2 to {MAX_COMPARE} images in the history below. They zoom and move together,
           so you can check the same spot in each one.
         </p>
         {entries.length < 2 && (
@@ -49,7 +49,7 @@ export function CompareView() {
           const operation = operations.find((item) => item.id === origin?.operationId);
           const input = origin && findEntry(entries, origin.inputId);
           return (
-            <article key={image.id} className={`panel ${classes.tile}`}>
+            <article key={image.id} className={classes.tile}>
               <header className={classes.tileHeader}>
                 <div className={classes.text}>
                   <h2 className="truncate">{entry.title}</h2>

@@ -6,8 +6,8 @@
 }
 
 .label {
-  font-size: 13px;
-  font-weight: 550;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 20px;
 }
 
@@ -31,6 +31,6 @@
 .help {
   margin: 6px 0 0;
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 17px;
 }

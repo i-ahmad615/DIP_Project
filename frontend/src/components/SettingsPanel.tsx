@@ -1,5 +1,6 @@
 import { Button, Tooltip } from '@mantine/core';
 import { IconPlayerPlayFilled, IconRestore } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import {
   currentOperation, currentParams, hasChangedParams, isVisible, needsSecond, secondImage, useStore,
 } from '../store';
@@ -8,7 +9,14 @@ import { ParamControl } from './ParamControl';
 import classes from './SettingsPanel.module.css';
 import { TechniqueSelect } from './TechniqueNav';
 
-export function SettingsPanel() {
+interface Props {
+  /** Changes take effect right away, so there is nothing to apply. */
+  live?: boolean;
+  /** Shown between the summary and the settings. */
+  children?: ReactNode;
+}
+
+export function SettingsPanel({ live, children }: Props) {
   const state = useStore();
   const operation = currentOperation(state);
   const params = currentParams(state);
@@ -19,8 +27,8 @@ export function SettingsPanel() {
   const changed = hasChangedParams(state);
 
   return (
-    <section className={`panel ${classes.panel}`} aria-label="Settings">
-      <TechniqueSelect />
+    <section className={classes.panel} aria-label="Settings">
+      {!live && <TechniqueSelect className={classes.technique} />}
       <div>
         <div className={classes.heading}>
           <h2 className={classes.title}>{operation.name}</h2>
@@ -40,6 +48,7 @@ export function SettingsPanel() {
         </div>
         <p className={classes.summary}>{operation.summary}</p>
       </div>
+      {children}
 
       <ImagePicker
         label={second ? 'First image' : 'Input image'}
@@ -69,16 +78,18 @@ export function SettingsPanel() {
           ),
       )}
 
-      <Button
-        fullWidth
-        className={classes.apply}
-        leftSection={<IconPlayerPlayFilled size={14} />}
-        loading={state.processing}
-        disabled={!state.inputId || (second && !secondId)}
-        onClick={() => void state.apply()}
-      >
-        Apply
-      </Button>
+      {!live && (
+        <Button
+          fullWidth
+          className={classes.apply}
+          leftSection={<IconPlayerPlayFilled size={14} />}
+          loading={state.processing}
+          disabled={!state.inputId || (second && !secondId)}
+          onClick={() => void state.apply()}
+        >
+          Apply
+        </Button>
+      )}
     </section>
   );
 }

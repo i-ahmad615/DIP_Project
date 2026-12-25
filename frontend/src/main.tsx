@@ -1,4 +1,4 @@
-import '@fontsource-variable/public-sans';
+import '@fontsource-variable/source-sans-3';
 import '@mantine/core/styles.css';
 import '@mantine/dropzone/styles.css';
 import '@mantine/notifications/styles.css';

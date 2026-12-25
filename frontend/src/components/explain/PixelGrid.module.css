@@ -1,0 +1,98 @@
+.figure {
+  margin: 0;
+}
+
+.figure figcaption {
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.figure figcaption span {
+  font-weight: 400;
+}
+
+.frameBox[data-positions] {
+  display: grid;
+  gap: 2px 5px;
+  grid-template-areas:
+    '. across'
+    'down grid';
+  grid-template-columns: auto auto;
+  justify-content: start;
+}
+
+.across,
+.down {
+  display: grid;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+}
+
+.across {
+  grid-area: across;
+  text-align: center;
+}
+
+.down {
+  align-items: center;
+  grid-area: down;
+  text-align: right;
+}
+
+.grid {
+  position: relative;
+  display: grid;
+  width: max-content;
+  outline: 1px solid var(--line-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.frameBox[data-positions] .grid {
+  grid-area: grid;
+}
+
+.grid[data-pick] {
+  cursor: pointer;
+}
+
+.cell,
+.blank {
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+}
+
+.cell[data-outside] {
+  opacity: 0.38;
+}
+
+.window,
+.spot {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+}
+
+.window {
+  border: 3px solid var(--mark);
+  box-shadow: 0 0 0 1.5px #fff;
+  transition: transform 0.25s ease;
+}
+
+.spot {
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window {
+    transition: none;
+  }
+}

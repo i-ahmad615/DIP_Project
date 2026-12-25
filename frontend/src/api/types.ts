@@ -88,3 +88,61 @@ export type Histogram = { gray: number[] } & Partial<Record<Channel, number[]>>;
 export type NewImage = ImageInfo & { histogram: Histogram; preview: string | null };
 
 export type SaveFormat = 'png' | 'jpg' | 'bmp' | 'tiff';
+
+/** Numbers of an image or a kernel, with the position of the first one. */
+export interface Grid {
+  label: string;
+  values: number[][];
+  left: number;
+  top: number;
+  tint: Channel | 'signed';
+  /** Written next to a kernel, such as 1/25. */
+  factor: string;
+}
+
+/** How one pixel of the result was calculated. */
+export interface FigureCell {
+  lines: string[];
+  /** Column, row, width, and height of the values used, within the source grid. */
+  window: [number, number, number, number];
+  source: Grid | null;
+  weights: Grid | null;
+}
+
+export interface Curve {
+  /** Output level for every input level. */
+  values: number[];
+  marks: number[];
+  histogram: number[] | null;
+}
+
+/** A small block of a result, worked out by the server from the real numbers. */
+export interface Figure {
+  formula: string;
+  how: string[];
+  sources: Grid[];
+  /** Sign between two sources, such as + or AND. */
+  join: string;
+  kernels: Grid[];
+  curve: Curve | null;
+  output: Grid;
+  cells: FigureCell[];
+  by_channel: boolean;
+  /** Index of the cell that was asked for, and its place in the input. */
+  active: number;
+  place: [number, number];
+  input_size: [number, number];
+  result_size: [number, number];
+  notes: string[];
+  picture: string | null;
+}
+
+export type ColorChannel = Exclude<Channel, 'gray'>;
+
+export interface ExplainRequest extends ProcessRequest {
+  x: number | null;
+  y: number | null;
+  on_result: boolean;
+  channel: ColorChannel;
+  with_picture: boolean;
+}

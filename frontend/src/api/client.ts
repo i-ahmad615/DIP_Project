@@ -1,6 +1,9 @@
+import { endSession } from '../session';
 import { fitUpload } from './fitUpload';
 import { addHistory, historyOf, previewUrl, remember, shownOf, type Shown } from './history';
 import type {
+  ExplainRequest,
+  Figure,
   Histogram,
   ImageInfo,
   NewImage,
@@ -18,6 +21,9 @@ export class OfflineError extends Error {
   }
 }
 
+/** The server wants the class password first. */
+class SignedOutError extends Error {}
+
 /** The server no longer has an image that the request is about. */
 class LostImageError extends Error {}
 
@@ -31,6 +37,10 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   if (response.ok) return response;
   // The development proxy answers with an empty 5xx when the server is down.
   const body = await response.json().catch(() => null);
+  if (response.status === 401) {
+    endSession();
+    throw new SignedOutError(body?.detail);
+  }
   if (response.status === 410) throw new LostImageError(body?.detail);
   if (typeof body?.detail === 'string') throw new Error(body.detail);
   if (response.status >= 502) throw new OfflineError();
@@ -41,6 +51,28 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send(path, init)).json() as Promise<T>;
 }
+
+export const needsPassword = () =>
+  json<{ needs_password: boolean }>('/api/session').then((session) => session.needs_password);
+
+/** Whether the server accepted the password. */
+export async function signIn(password: string): Promise<boolean> {
+  let response: Response;
+  try {
+    response = await fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+  } catch {
+    throw new OfflineError();
+  }
+  if (response.ok) return true;
+  if (response.status === 403) return false;
+  throw new OfflineError();
+}
+
+export const signOut = () => send('/api/session', { method: 'DELETE' });
 
 let limitRequest: Promise<number | null> | null = null;
 
@@ -140,6 +172,13 @@ export async function processImage(request: ProcessRequest) {
   remember(images.map(({ image }) => image.id), { process: request }, images.map(({ shown }) => shown));
   const outputs = result.outputs.map(({ label }, index) => ({ label, image: images[index].image }));
   return { ...result, outputs };
+}
+
+/** Have a few pixels of a result worked out step by step. */
+export async function explainPixels(request: ExplainRequest): Promise<Figure> {
+  const inputs = [request.image_id, request.second_image_id].filter((id) => id !== null);
+  const response = await sendAbout(inputs, '/api/explain', { request: JSON.stringify(request) });
+  return response.json();
 }
 
 export const sampleUrl = (id: string) => `/start/${id}.jpg`;

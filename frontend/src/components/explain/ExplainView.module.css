@@ -1,0 +1,190 @@
+.view {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: 208px minmax(0, 1fr) 340px;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.view[data-presenting] {
+  grid-template-columns: minmax(0, 1fr) 400px;
+}
+
+.center {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 14px 24px 24px;
+  border-right: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+
+.center:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.center > * {
+  flex: none;
+}
+
+.technique {
+  display: none;
+}
+
+.view[data-presenting] .technique {
+  display: block;
+  padding: 14px 16px 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.place {
+  margin: 0 0 0 8px;
+  font-size: 16px;
+}
+
+.place strong {
+  font-weight: 600;
+}
+
+/* Appears only when the calculation takes long enough to notice. */
+.busy {
+  animation: appear 0.15s 0.3s both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 12px;
+}
+
+.images {
+  display: flex;
+  --images: clamp(170px, 27vh, 420px);
+
+  height: var(--images);
+  margin-top: 12px;
+  gap: 20px;
+}
+
+.hint {
+  margin: 4px 0 12px;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.empty {
+  display: grid;
+  flex: 1;
+  min-height: 240px;
+  color: var(--ink-soft);
+  font-size: 17px;
+  place-items: center;
+  text-align: center;
+}
+
+.side {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.method {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.formula {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+.formula :global(.katex-display) {
+  margin: 0;
+  text-align: left;
+}
+
+.formula :global(.katex-display > .katex) {
+  font-size: 1.12em;
+  text-align: left;
+}
+
+.method ol {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  font-size: 16px;
+  line-height: 23px;
+}
+
+.method li + li {
+  margin-top: 7px;
+}
+
+.view[data-presenting] .method ol {
+  font-size: 19px;
+  line-height: 28px;
+}
+
+@media (max-width: 1400px) {
+  .view {
+    grid-template-columns: 200px minmax(0, 1fr) 310px;
+  }
+}
+
+@media (max-width: 1240px) {
+  .view {
+    grid-template-columns: 180px minmax(0, 1fr) 290px;
+  }
+
+  .center {
+    padding: 12px 16px 20px;
+  }
+}
+
+@media (max-width: 900px) {
+  .view {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .center {
+    order: 1;
+    padding: 12px 12px 20px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    overflow: visible;
+  }
+
+  .technique {
+    display: block;
+    margin-bottom: 12px;
+  }
+
+  .side {
+    order: 2;
+    overflow: visible;
+  }
+
+  .images {
+    height: auto;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}

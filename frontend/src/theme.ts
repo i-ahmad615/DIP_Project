@@ -1,20 +1,22 @@
 import { createTheme, type MantineColorsTuple } from '@mantine/core';
 
+/** The green of the university crest, slightly darker so that text on it is easy to read. */
 const accent: MantineColorsTuple = [
-  '#eef3fd', '#dae5fa', '#b3c9f4', '#89abee', '#6690e8',
-  '#4a78dd', '#3466d2', '#2457c5', '#1c48a8', '#163a88',
+  '#e8f4ed', '#d0e8da', '#a3d1b6', '#73ba91', '#48a670',
+  '#209556', '#00863f', '#007a3d', '#006331', '#004d26',
 ];
 
 export const theme = createTheme({
   primaryColor: 'accent',
   primaryShade: 7,
   colors: { accent },
-  fontFamily: "'Public Sans Variable', 'Segoe UI', system-ui, sans-serif",
-  headings: { fontFamily: 'inherit', fontWeight: '650' },
-  defaultRadius: 6,
+  fontFamily: "'Source Sans 3 Variable', 'Segoe UI', system-ui, sans-serif",
+  fontSizes: { xs: '13px', sm: '15px', md: '16px', lg: '18px', xl: '21px' },
+  headings: { fontFamily: 'inherit', fontWeight: '600' },
+  defaultRadius: 4,
   cursorType: 'pointer',
   components: {
-    Tooltip: { defaultProps: { openDelay: 350, withArrow: true, fz: 12 } },
+    Tooltip: { defaultProps: { openDelay: 350, withArrow: true, fz: 13 } },
     ActionIcon: { defaultProps: { variant: 'subtle', color: 'gray' } },
   },
 });

@@ -23,8 +23,8 @@
 .title {
   margin: 0;
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 600;
   line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -34,7 +34,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -54,7 +54,7 @@
 
 .output {
   padding: 8px 10px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .stage {

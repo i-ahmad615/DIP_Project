@@ -9,18 +9,20 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 import cv2
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi import (
+    Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile,
+)  # fmt: skip
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, Json
 
-from . import imaging
+from . import explain, imaging, session
 from .catalog import SAMPLES, START_DIR
-from .operations import OPERATIONS, OperationError
+from .operations import OPERATIONS, OperationError, Result
 from .store import ImageStore, NewImage, StoredImage
 
 APP_DIR = Path(__file__).resolve().parent
@@ -47,9 +49,17 @@ MEMORY_LIMIT = (512 if ON_VERCEL else 1024) * 1024 * 1024
 # Previews that are sent along with new images. The interface uses the same size.
 PREVIEW_SIZE = 1600
 MAX_PREVIEW_BYTES = 2_000_000
+EXPLAIN_SIZE = 800
 
 app = FastAPI(title="Digital Image Enhancement and Analysis System")
 store = ImageStore(MEMORY_LIMIT)
+
+
+@app.middleware("http")
+async def require_sign_in(request: Request, call_next):
+    if session.needs_sign_in(request.url.path, request.cookies.get(session.COOKIE)):
+        return JSONResponse({"detail": "Sign in to continue."}, 401)
+    return await call_next(request)
 
 
 class ProcessRequest(BaseModel):
@@ -57,6 +67,16 @@ class ProcessRequest(BaseModel):
     image_id: str
     second_image_id: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExplainRequest(ProcessRequest):
+    """Which pixel of a result to explain. Without a place, a lively one is chosen."""
+
+    x: int | None = None
+    y: int | None = None
+    on_result: bool = False
+    channel: Literal["red", "green", "blue"] = "red"
+    with_picture: bool = False
 
 
 class Step(BaseModel):
@@ -96,6 +116,42 @@ def restore(
         else:
             raise HTTPException(422, "A file is missing from the request.")
         store.add_all(images, step.image_ids)
+
+
+class SignIn(BaseModel):
+    password: str = ""
+
+
+@app.get("/api/session")
+def current_session(request: Request) -> dict[str, bool]:
+    return {
+        "needs_password": bool(session.password()),
+        "signed_in": session.is_signed_in(request.cookies.get(session.COOKIE)),
+    }
+
+
+@app.post("/api/session", status_code=204)
+def sign_in(request: Request, details: SignIn) -> Response:
+    if not session.is_password(details.password) and session.password():
+        time.sleep(0.5)  # Slows down guessing.
+        raise HTTPException(403, "The password is not correct.")
+    response = Response(status_code=204)
+    response.set_cookie(
+        session.COOKIE,
+        session.new_token(),
+        max_age=session.LIFETIME,
+        httponly=True,
+        samesite="lax",
+        secure=ON_VERCEL,
+    )
+    return response
+
+
+@app.delete("/api/session", status_code=204)
+def sign_out() -> Response:
+    response = Response(status_code=204)
+    response.delete_cookie(session.COOKIE)
+    return response
 
 
 def _find(image_id: str) -> StoredImage:
@@ -138,6 +194,10 @@ def _send(data: bytes, media_type: str, headers: dict[str, str]) -> StreamingRes
     return StreamingResponse(pieces, media_type=media_type, headers=headers)
 
 
+def _as_url(data: bytes, media_type: str) -> str:
+    return f"data:{media_type};base64,{base64.b64encode(data).decode()}"
+
+
 def _present(images: list[StoredImage]) -> list[dict]:
     """Describe new images together with what the screen shows of them.
 
@@ -152,7 +212,7 @@ def _present(images: list[StoredImage]) -> list[dict]:
         preview = None
         if len(data) <= left:
             left -= len(data)
-            preview = f"data:{media_type};base64,{base64.b64encode(data).decode()}"
+            preview = _as_url(data, media_type)
         histogram = imaging.histogram(image.pixels)
         described.append({**image.describe(), "histogram": histogram, "preview": preview})
     return described
@@ -234,6 +294,7 @@ def download_image(
 
 @dataclass(frozen=True)
 class Run:
+    result: Result
     images: list[NewImage]
     labels: list[str]
     notes: list[str]
@@ -266,6 +327,7 @@ def _run(request: ProcessRequest) -> Run:
 
     base = _base_name(image)
     return Run(
+        result=result,
         images=[
             (f"{base}-{_slug(label)}", pixels, None) for label, pixels in result.images
         ],
@@ -289,6 +351,42 @@ def process(request: Annotated[Json[ProcessRequest], Form()]) -> dict:
         "params": run.params,
         "elapsed_ms": run.elapsed_ms,
     }
+
+
+# The last result that was explained, so that moving to another pixel is quick.
+_explained: tuple[str, Run] | None = None
+
+
+@app.post("/api/explain", dependencies=[Depends(restore)])
+def explain_pixels(request: Annotated[Json[ExplainRequest], Form()]) -> dict:
+    """Work out a few pixels of a result step by step, without keeping the result."""
+    global _explained
+    key = request.model_dump_json(
+        include={"operation", "image_id", "second_image_id", "params"}
+    )
+    last = _explained
+    run = last[1] if last and last[0] == key else _run(request)
+    _explained = key, run
+
+    second = store.get(request.second_image_id) if request.second_image_id else None
+    figure = explain.explain(
+        request.operation,
+        run.params,
+        _find(request.image_id).pixels,
+        second.pixels if second else None,
+        run.result,
+        x=request.x,
+        y=request.y,
+        on_result=request.on_result,
+        channel=request.channel,
+    )
+    picture = None
+    if request.with_picture:
+        shown = run.result.images[0][1]
+        if request.operation == "rgb_channels":
+            shown = run.result.images[list(explain.CHANNELS).index(request.channel)][1]
+        picture = _as_url(*imaging.preview(shown, EXPLAIN_SIZE))
+    return {**figure, "params": run.params, "picture": picture}
 
 
 app.mount("/start", StaticFiles(directory=START_DIR), name="start")
