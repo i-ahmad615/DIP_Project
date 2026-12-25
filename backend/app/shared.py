@@ -33,6 +33,8 @@ def start() -> None:
     global _cache
     # The package would collect how it is used and keep all of that in memory.
     os.environ["VERCEL_TELEMETRY_DISABLED"] = "1"
+    # And it would write a line into the log for every value.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     try:
         from vercel.cache import RuntimeCache
     except ImportError as error:
