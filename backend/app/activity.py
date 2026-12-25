@@ -15,6 +15,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import astuple, dataclass
 from pathlib import Path
 
@@ -28,7 +29,7 @@ GROUPS = {
     "signups": ("signup_code", "signup", "reset_code", "reset"),
     "users": (
         "user_added", "made_admin", "made_user", "email_added", "password_set", "user_deleted",
-        "renamed", "password_changed", "account_deleted", "closed", "opened",
+        "renamed", "password_changed", "account_deleted", "closed", "opened", "cleared",
     ),
     "images": ("upload", "sample", "technique", "download"),
 }  # fmt: skip
@@ -135,8 +136,34 @@ class Activity:
         address: str = "",
         agent: str = "",
     ) -> None:
+        self._remember(self._event(kind, person, target, detail, address, agent))
+
+    def _event(
+        self, kind: str, person: str, target: str, detail: str, address: str, agent: str
+    ) -> Event:
         texts = (clean(text) for text in (person, target, detail, address))
-        self._remember(Event(self._new_id(), kind, *texts, browser_name(agent)))
+        return Event(self._new_id(), kind, *texts, browser_name(agent))
+
+    def clear(self, person: str, address: str = "", agent: str = "") -> None:
+        """Delete all entries. A new one says who did it, so nobody can hide it."""
+        event = self._event("cleared", person, "", "", address, agent)
+
+        def work(connection: sqlite3.Connection) -> None:
+            for table in TABLES:
+                connection.execute(table)
+            connection.execute("DELETE FROM events WHERE id < ?", [event.id])
+            connection.execute(INSERT.format("events"), astuple(event))
+            connection.execute("REPLACE INTO settings VALUES ('cleared', ?)", [event.id])
+
+        self._database.change(work)
+        self._forget_before(event.id)
+
+    def _forget_before(self, cleared: str) -> None:
+        """Called after the log was cleared, for entries that are not saved yet."""
+
+    def _known_clear(self) -> str:
+        """The entry about the last time the log was cleared, if others have told about it."""
+        return ""
 
     def _remember(self, event: Event) -> None:
         self._save([event])
@@ -155,7 +182,10 @@ class Activity:
             for table in TABLES:
                 connection.execute(table)
             before = connection.total_changes
-            connection.executemany(INSERT.format("events"), map(astuple, events))
+            # Another copy of the server can still have entries from before the log was cleared.
+            cleared = _last_clear(connection)
+            new = (astuple(event) for event in events if event.id >= cleared)
+            connection.executemany(INSERT.format("events"), new)
             if connection.total_changes > before:
                 self._count_save(connection)
                 _remove_old(connection)
@@ -167,19 +197,37 @@ class Activity:
 
     def page(self, number: int, size: int, group: str | None = None, search: str = "") -> dict:
         """One page of the log, newest first, and how many entries there are."""
-        unsaved = self._unsaved()
+        unsaved, cleared = self._unsaved(), self._known_clear()
 
         def work(connection: sqlite3.Connection) -> dict:
-            return _select(connection, unsaved, number, size, group, search)
+            return _select(connection, unsaved, cleared, number, size, group, search)
 
-        # Turning the pages within a few seconds does not need the newest file each time.
-        found = self._database.read(work, max_age=15)
+        def is_outdated(connection: sqlite3.Connection) -> bool:
+            return _last_clear(connection) < cleared
+
+        # Turning the pages within a few seconds does not need the newest file each time,
+        # except when the log was cleared in the meantime.
+        max_age = 0 if cleared and self._database.read(is_outdated, max_age=15) else 15
+        found = self._database.read(work, max_age)
         if found is None:
             connection = sqlite3.connect(":memory:")
             connection.row_factory = sqlite3.Row
             found = work(connection)
             connection.close()
         return found
+
+
+def _has_table(connection: sqlite3.Connection, name: str) -> bool:
+    query = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+    return connection.execute(query, [name]).fetchone() is not None
+
+
+def _last_clear(connection: sqlite3.Connection) -> str:
+    """The entry about the last time the log was cleared. All others are newer."""
+    if not _has_table(connection, "settings"):
+        return ""
+    row = connection.execute("SELECT value FROM settings WHERE name = 'cleared'").fetchone()
+    return row["value"] if row else ""
 
 
 def _remove_old(connection: sqlite3.Connection) -> None:
@@ -202,6 +250,7 @@ def _remove_old(connection: sqlite3.Connection) -> None:
 def _select(
     connection: sqlite3.Connection,
     unsaved: list[Event],
+    cleared: str,
     number: int,
     size: int,
     group: str | None,
@@ -210,12 +259,11 @@ def _select(
     # Temporary tables are not part of the file, so this changes nothing in it.
     connection.execute(TABLES[0].replace("TABLE", "TEMP TABLE").replace("events", "unsaved"))
     connection.executemany(INSERT.format("unsaved"), map(astuple, unsaved))
-    query = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'events'"
     source = "SELECT * FROM unsaved"
-    if connection.execute(query).fetchone():
+    if _has_table(connection, "events"):
         source += " UNION SELECT * FROM events"
 
-    conditions, values = ["1"], []
+    conditions, values = ["id >= ?"], [max(cleared, _last_clear(connection))]
     if group:
         conditions.append(f"kind IN ({', '.join('?' * len(GROUPS[group]))})")
         values += GROUPS[group]
@@ -330,21 +378,32 @@ class SharedActivity(Activity):
                 return  # Another copy was faster.
             self._save(events)
             saved = {event.id for event in events}
-            with self._lock:
-                self._own = {k: v for k, v in self._own.items() if k not in saved}
-                self._first_shared.clear()
-            for place in range(self.PLACES):
-                # Read again, because new entries can have arrived in the meantime.
-                if found := self._read_place(place):
-                    left = {k: v for k, v in found.items() if k not in saved}
-                    self._write_place(place, left)
-            self._oldest = None
-            self._looked_at = float("-inf")
+            self._drop(lambda key: key in saved)
         except Unavailable as error:
             log.warning("The activity log is saved later. %s", error)
             self._wait_until = time.time() + 10 * 60
         finally:
             self._saving.release()
+
+    def _drop(self, is_done: Callable[[str], bool]) -> None:
+        """Forget unsaved entries that are done with."""
+        with self._lock:
+            self._own = {k: v for k, v in self._own.items() if not is_done(k)}
+            self._first_shared.clear()
+        for place in range(self.PLACES):
+            # Read again, because new entries can have arrived in the meantime.
+            if found := self._read_place(place):
+                self._write_place(place, {k: v for k, v in found.items() if not is_done(k)})
+        self._oldest = None
+        self._looked_at = float("-inf")
+
+    def _forget_before(self, cleared: str) -> None:
+        # First, because the other copies still have older entries, and a file with them.
+        shared.put("activity-cleared", cleared, self.KEEP_SHARED)
+        self._drop(lambda key: key < cleared)
+
+    def _known_clear(self) -> str:
+        return shared.get("activity-cleared") or ""
 
     def close(self) -> None:
         self._share()

@@ -2,6 +2,13 @@
   padding: 36px 44px;
 }
 
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .page h1 {
   margin: 0;
   font-size: 32px;

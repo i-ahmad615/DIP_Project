@@ -706,8 +706,22 @@ def show_activity(
     search: Annotated[str, Query(max_length=100)] = "",
 ) -> dict:
     """One page of the activity log, newest first."""
-    try:
+    with _reaching_the_log():
         return activity.page(page, size, group, search)
+
+
+@api.delete("/activity", status_code=204)
+def clear_activity(request: Request, actor: Administrator) -> None:
+    """Delete the whole log. The only entry that is left says who did it."""
+    with _reaching_the_log():
+        agent = request.headers.get("user-agent", "")
+        activity.clear(actor.label, _address(request), agent)
+
+
+@contextmanager
+def _reaching_the_log() -> Iterator[None]:
+    try:
+        yield
     except Unavailable as error:
         log.error("%s", error)
         text = "The activity log cannot be reached right now. Try again in a moment."

@@ -141,6 +141,9 @@ export function listActivity(
   return json<ActivityPage>(`/api/activity?${query}`, { signal });
 }
 
+/** Delete the whole log. */
+export const clearActivity = () => send('/api/activity', { method: 'DELETE' });
+
 let limitRequest: Promise<number | null> | null = null;
 
 /** The most bytes of files that one request may carry, or null for no limit. */

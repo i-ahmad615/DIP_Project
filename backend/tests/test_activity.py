@@ -13,7 +13,7 @@ from app import activity as activity_module
 from app import main, shared
 from app.accounts import Attempts
 from app.activity import GROUPS, KEPT, Activity, SharedActivity, browser_name, clean
-from app.database import LocalDatabase, Unavailable
+from app.database import LocalDatabase, OnlineDatabase, Unavailable
 
 from .conftest import png
 from .test_accounts import PASSWORD, accounts, add, clock, fresh, server, sign_in  # noqa: F401
@@ -124,7 +124,7 @@ def test_every_kind_belongs_to_one_group():
     source = Path(main.__file__).read_text()
     used = set(re.findall(r'_note(?:_work)?\(\w+, "(\w+)"', source)) | {"idle", "made_user"}
     assert len(kinds) == len(set(kinds)) and used <= set(kinds)
-    assert set(kinds) - used <= {"logout", "made_admin", "opened"}
+    assert set(kinds) - used <= {"logout", "made_admin", "opened", "cleared"}
 
 
 def test_work_goes_on_when_the_log_cannot_be_written(server, monkeypatch, fresh):  # noqa: F811
@@ -232,6 +232,51 @@ def test_old_entries_are_removed(fresh, monkeypatch, clock):  # noqa: F811
     assert [person for _, person, *_ in short(fresh)] == ["later"]
 
 
+def test_clearing_the_log(server, fresh, tmp_path):  # noqa: F811
+    server.headers["user-agent"] = CHROME
+    sign_in(server)
+    add(server, "Sara")
+    server.delete("/api/session")
+    # Neither strangers nor users can clear it.
+    assert server.delete("/api/activity").status_code == 401
+    sign_in(server, "Sara", "secret 11")
+    assert server.delete("/api/activity").status_code == 403
+    assert len(entries(fresh)) > 3
+
+    sign_in(server)
+    assert server.delete("/api/activity").status_code == 204
+    [entry] = entries(fresh)
+    assert (entry["kind"], entry["person"]) == ("cleared", "admin")
+    assert (entry["address"], entry["browser"]) == ("testclient", "Chrome 143, Windows")
+    # Nothing of it is left in the file, and the accounts are still there.
+    assert b"sara" not in (tmp_path / "activity.db").read_bytes().lower()
+    assert len(server.get("/api/users").json()) == 2
+
+    server.post("/api/samples/coins")
+    assert [kind for kind, *_ in short(fresh)] == ["cleared", "sample"]
+    server.delete("/api/activity")
+    assert [kind for kind, *_ in short(fresh)] == ["cleared"]
+
+
+def test_a_log_that_cannot_be_cleared(server, monkeypatch, fresh):  # noqa: F811
+    sign_in(server)
+
+    def fail(*_, **__):
+        raise Unavailable("no connection")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fresh._database, "change", fail)
+        answer = server.delete("/api/activity")
+    assert answer.status_code == 503 and "activity log" in answer.json()["detail"]
+    assert [kind for kind, *_ in short(fresh)] == ["login"]
+
+
+def test_an_empty_log_can_be_cleared(tmp_path):
+    log = Activity(LocalDatabase(tmp_path / "new.db"))
+    log.clear("admin")
+    assert [kind for kind, *_ in short(log)] == ["cleared"]
+
+
 # Online
 
 
@@ -309,6 +354,85 @@ def test_without_the_cache_everything_is_still_saved(online, cache, clock):  # n
     clock(SharedActivity.SAVE_AFTER + 1)
     log.keep()
     assert saved(online) == ["alone"] and log._own == {}
+
+
+def people(log):
+    return [person for _, person, *_ in short(log)]
+
+
+def test_clearing_covers_what_is_not_saved_yet(online, clock):  # noqa: F811
+    one, two = online("00"), online("01")
+    one.add("login", "saved")
+    one.keep()
+    clock(SharedActivity.SAVE_AFTER + 1)
+    one.keep()
+    one.add("login", "shared")
+    one.keep()
+    clock(1)
+    two.add("technique", "only known to two")
+    assert people(two) == ["saved", "shared", "only known to two"]
+
+    clock(1)
+    one.clear("admin")
+    # At once on every copy, also on one that has just started.
+    for log in one, two, online("02"):
+        assert people(log) == ["admin"]
+    clock(1)
+    two.add("login", "later")
+    two.keep()
+    assert people(one) == people(two) == ["admin", "later"]
+
+    # The second copy still passes on its old entry, which must not come back.
+    clock(SharedActivity.SAVE_AFTER + 1)
+    two._looked_at = float("-inf")
+    two.keep()
+    assert saved(online) == ["admin", "later"]
+    assert all(not shared.get(one._address(place)) for place in range(one.PLACES))
+    assert people(one) == people(two) == ["admin", "later"]
+
+
+def test_clearing_without_the_cache(online, cache, clock):  # noqa: F811
+    cache.broken = True
+    one, two = online("00"), online("01")
+    two.add("login", "old")
+    clock(1)
+    one.clear("admin")
+    assert people(one) == people(two) == saved(online) == ["admin"]
+    clock(SharedActivity.SAVE_AFTER + 1)
+    two.add("login", "new")
+    two.keep()
+    assert saved(online) == ["admin", "new"] and two._own == {}
+
+
+def test_clearing_reaches_copies_with_an_older_file(cache, monkeypatch):  # noqa: F811
+    """Each copy of the server works with its own copy of the file for a few seconds."""
+
+    class File:
+        content, downloads = None, 0
+
+        def download(self):
+            self.downloads += 1
+            return self.content
+
+        def upload(self, data, version):
+            assert version == (self.content and self.content[1])
+            self.content = data, str(int(version or 0) + 1)
+            return self.content[1]
+
+    file = File()
+    one, two = SharedActivity(OnlineDatabase(file)), SharedActivity(OnlineDatabase(file))
+    one._save([one._event("login", "old", "", "", "", "")])
+    assert people(one) == people(two) == ["old"]
+    one.clear("admin")
+    before = file.downloads
+    assert people(two) == ["admin"] and file.downloads == before + 1
+    # From now on, it does not need the newest file each time anymore.
+    assert people(two) == ["admin"] and file.downloads == before + 1
+
+    # If the store does not answer, the copy at least does not show what was deleted.
+    two.clear("somebody else")
+    monkeypatch.setattr(file, "download", lambda: (_ for _ in ()).throw(Unavailable("no")))
+    assert people(one) == []
 
 
 def test_the_log_has_its_own_part_of_the_saves(online, clock):  # noqa: F811

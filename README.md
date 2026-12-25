@@ -92,7 +92,8 @@ time.
 - Administrators also see the page **Activity**: who logged in or out, wrong passwords,
   sign-ups, changes to accounts, and which techniques were applied to images, with the time,
   the network address, and the browser. Names of files and typed passwords are not written
-  down. Entries are kept for up to 90 days.
+  down. Entries are kept for up to 90 days. **Clear log** deletes all of them at once. A new
+  entry then says who did that.
 - With the switch **Under maintenance** on the page **Users**, administrators can close the
   site for a while. Everybody else then sees the page "Under maintenance", which opens the
   site again by itself afterwards. Nobody loses images, and administrators can still log in.
@@ -139,8 +140,8 @@ ask for many. Changing the password of the Google account ends the app password.
 ## Online version
 
 The application is also online at **https://image-enhancement-system-lgu.vercel.app**.
-Its first address, with `psi` instead of `lgu`, leads there. Every push to the `main` branch
-updates it. A few things differ from running it on your own computer:
+Every push to the `main` branch updates it. A few things differ from running it on your
+own computer:
 
 - A request can carry at most 4.5 MB there, so files over 4 MB are uploaded as a
   smaller JPG copy. TIFF files over 4 MB must be converted first.

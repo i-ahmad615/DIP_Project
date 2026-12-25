@@ -1,10 +1,13 @@
 import { Button, Pagination, SegmentedControl, Select, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconRefresh, IconSearch } from '@tabler/icons-react';
+import { IconRefresh, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { listActivity } from '../api/client';
+import { clearActivity, listActivity } from '../api/client';
 import type { Activity, ActivityGroup, ActivityPage } from '../api/types';
+import { showError } from '../store';
 import classes from './ActivityView.module.css';
+import { Window } from './Window';
+import frame from './Window.module.css';
 
 const GROUPS: { value: ActivityGroup | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -32,6 +35,7 @@ const TEXTS: Record<string, (target: string) => string> = {
   reset: () => 'Chose a new password',
   closed: () => 'Started maintenance',
   opened: () => 'Ended maintenance',
+  cleared: () => 'Cleared the activity log',
   user_added: (target) => `Added the user ${target}`,
   made_admin: (target) => `Made ${target} an administrator`,
   made_user: (target) => `Took the administrator role from ${target}`,
@@ -89,6 +93,47 @@ function Row({ entry }: { entry: Activity }) {
   );
 }
 
+/** Deletes the whole log, after asking. */
+function ClearLog({ onCleared }: { onCleared: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const close = () => setAsking(false);
+
+  async function clear() {
+    setBusy(true);
+    try {
+      await clearActivity();
+      onCleared();
+    } catch (error) {
+      showError(error);
+    }
+    setBusy(false);
+    close();
+  }
+
+  return (
+    <>
+      <Button
+        variant="default"
+        leftSection={<IconTrash size={18} aria-hidden />}
+        onClick={() => setAsking(true)}
+      >
+        Clear log
+      </Button>
+      <Window opened={asking} onClose={close} title="Clear the activity log?">
+        <p className={frame.text}>
+          All entries will be deleted, not only the ones shown here. This cannot be undone. One new
+          entry will say who cleared the log.
+        </p>
+        <div className={frame.buttons}>
+          <Button variant="default" data-autofocus onClick={close}>Cancel</Button>
+          <Button color="red" loading={busy} onClick={() => void clear()}>Clear log</Button>
+        </div>
+      </Window>
+    </>
+  );
+}
+
 /** Where administrators see who did what, and when. */
 export function ActivityView() {
   const [group, setGroup] = useState<ActivityGroup | 'all'>('all');
@@ -132,7 +177,10 @@ export function ActivityView() {
 
   return (
     <div className={classes.page}>
-      <h1>Activity</h1>
+      <div className={classes.top}>
+        <h1>Activity</h1>
+        <ClearLog onCleared={refresh} />
+      </div>
       <p className={classes.intro}>
         Who logged in, what changed, and which techniques were used, with the newest first. Entries
         are kept for up to 90 days.
