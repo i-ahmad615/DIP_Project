@@ -3,7 +3,8 @@
   display: grid;
   min-height: 100dvh;
   box-sizing: border-box;
-  padding: 24px 16px 52px;
+  /* The names of the techniques are at the top. */
+  padding: 52px 16px 24px;
   background: #1c1512;
   place-items: center;
 }
@@ -58,6 +59,9 @@
 }
 
 .submit {
+  /* The loading icon. Mantine sets this on the button itself, and it would be white on white. */
+  --button-color: #000 !important;
+
   height: 50px;
   background: #fff;
   border-radius: 25px;
@@ -120,11 +124,14 @@
   outline-offset: 3px;
 }
 
-@media (max-width: 480px) {
+/* Without the names. */
+@media (max-width: 760px) {
   .page {
-    padding-bottom: 24px;
+    padding-top: 24px;
   }
+}
 
+@media (max-width: 480px) {
   .card {
     padding: 22px 22px 24px;
   }
