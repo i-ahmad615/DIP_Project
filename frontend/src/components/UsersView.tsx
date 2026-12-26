@@ -1,6 +1,8 @@
-import { Button, Checkbox, PasswordInput, Select, TextInput } from '@mantine/core';
+import {
+  ActionIcon, Button, Checkbox, Menu, PasswordInput, Select, TextInput, Tooltip,
+} from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconSearch } from '@tabler/icons-react';
+import { IconFilter, IconFilterFilled, IconSearch } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { addUser, changeUser, deleteUser, listUsers } from '../api/client';
 import { textOf } from '../api/errors';
@@ -225,6 +227,56 @@ function DeleteUser({ user, onDeleted, onClose }: {
   );
 }
 
+/** Which accounts come first. Within the same role, and without a filter, the name decides. */
+const ORDERS = [
+  { value: 'admins', label: 'Administrators first' },
+  { value: 'users', label: 'Normal users first' },
+  { value: 'none', label: 'No filter' },
+] as const;
+
+type Order = (typeof ORDERS)[number]['value'];
+
+const names = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+function arrange(users: User[], order: Order) {
+  const place = (user: User) => (order === 'none' ? 0 : user.admin === (order === 'admins') ? 0 : 1);
+  return [...users].sort(
+    (one, other) => place(one) - place(other) || names.compare(one.name, other.name) || one.id - other.id,
+  );
+}
+
+/** The small button next to the word Role. */
+function RoleFilter({ order, onChange }: { order: Order; onChange: (order: Order) => void }) {
+  const active = order !== 'none';
+  const chosen = ORDERS.find(({ value }) => value === order)?.label;
+  return (
+    <Menu position="bottom-start" shadow="md" width={220}>
+      <Tooltip label="Filter by role">
+        <Menu.Target>
+          <ActionIcon
+            className={classes.filter}
+            size={30}
+            variant={active ? 'light' : 'subtle'}
+            color={active ? 'accent' : 'gray'}
+            aria-label={`Filter by role: ${chosen}`}
+          >
+            {active ? <IconFilterFilled size={17} /> : <IconFilter size={17} />}
+          </ActionIcon>
+        </Menu.Target>
+      </Tooltip>
+      <Menu.Dropdown>
+        <Menu.RadioGroup value={order} onChange={(value) => onChange(value as Order)}>
+          {ORDERS.map(({ value, label }) => (
+            <Menu.RadioItem key={value} value={value} closeMenuOnClick>
+              {label}
+            </Menu.RadioItem>
+          ))}
+        </Menu.RadioGroup>
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
 /** Whether every typed word is part of the name or the email address, in any order. */
 function fits(user: User, typed: string) {
   const text = `${user.name} ${user.email ?? ''}`.toLowerCase();
@@ -250,10 +302,11 @@ export function UsersView() {
   const [problem, setProblem] = useState('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [typed, setTyped] = useState('');
+  const [order, setOrder] = useState<Order>('none');
   const [size, setSize] = useState(SIZES[0]);
   const [wanted, setWanted] = useState(1);
 
-  const found = users?.filter((user) => fits(user, typed)) ?? [];
+  const found = arrange(users?.filter((user) => fits(user, typed)) ?? [], order);
   // There can be fewer pages than a moment ago, after a user was deleted.
   const page = Math.min(wanted, Math.max(1, Math.ceil(found.length / Number(size))));
   const rows = found.slice((page - 1) * Number(size), page * Number(size));
@@ -268,11 +321,12 @@ export function UsersView() {
   }
   useEffect(() => void load(), []);
 
-  /** New users are the last ones, so that is the page to show. */
+  /** Also shows the page that the new user is on. */
   function add(user: User) {
+    const place = arrange([...(users ?? []), user], order).indexOf(user);
     setUsers((list) => [...(list ?? []), user]);
     setTyped('');
-    setWanted(Infinity);
+    setWanted(Math.floor(place / Number(size)) + 1);
   }
 
   const show = (changed: User) =>
@@ -338,7 +392,16 @@ export function UsersView() {
             <thead>
               <tr>
                 <th scope="col">Name and email</th>
-                <th scope="col">Role</th>
+                <th scope="col">
+                  Role
+                  <RoleFilter
+                    order={order}
+                    onChange={(value) => {
+                      setOrder(value);
+                      setWanted(1);
+                    }}
+                  />
+                </th>
                 <th scope="col">Added</th>
                 <th scope="col"><span className={classes.hidden}>Password and deletion</span></th>
               </tr>

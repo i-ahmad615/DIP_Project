@@ -88,7 +88,8 @@ time.
   deletion need the current password. The only administrator cannot be deleted.
 - Administrators see the page **Users**. There they add people with a name, an email
   address, and a password, choose who else is an administrator, set new passwords, and
-  delete accounts. The list has pages, and a search by name or email address.
+  delete accounts. The list has pages, and a search by name or email address. The button next
+  to **Role** puts the administrators or the normal users first.
 - Administrators also see the page **Activity**: who logged in or out, wrong passwords,
   sign-ups, changes to accounts, and which techniques were applied to images, with the time,
   the network address, and the browser. Names of files and typed passwords are not written

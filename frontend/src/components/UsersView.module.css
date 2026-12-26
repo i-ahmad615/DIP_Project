@@ -94,6 +94,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The row of the headings stays as low as without the button. */
+.filter {
+  margin: -6px 0 -6px 4px;
+  vertical-align: middle;
+}
+
 .email {
   display: block;
   color: var(--ink-soft);
@@ -140,18 +146,23 @@
     width: 100%;
   }
 
-  /* Each user takes two lines instead of one wide row. */
-  .table thead {
-    display: none;
-  }
-
-  .table tbody tr {
+  /* Each user takes two lines instead of one wide row. The headings fit the first line. */
+  .table tr {
     display: grid;
     align-items: center;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
     gap: 6px 12px;
     grid-template-columns: minmax(0, 1fr) 150px;
+  }
+
+  .table thead th {
+    padding: 0;
+    border: 0;
+  }
+
+  .table thead th:nth-child(n + 3) {
+    display: none;
   }
 
   .table tbody th,
