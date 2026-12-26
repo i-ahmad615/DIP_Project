@@ -7,7 +7,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { addUser, changeUser, deleteUser, listUsers } from '../api/client';
 import { textOf } from '../api/errors';
 import type { User } from '../api/types';
-import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
+import { PASSWORD_RULE, problemWith } from '../passwords';
 import { useSession } from '../session';
 import { showError, useStore } from '../store';
 import { MaintenanceSwitch } from './MaintenanceControls';
@@ -24,7 +24,28 @@ const ROLES = [
 
 const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 
-type AddField = 'name' | 'email' | 'password';
+/** Before somebody gets the rights of an administrator. */
+function ConfirmAdmin({ who, busy, onConfirm, onClose }: {
+  who: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <p className={frame.text}>
+        {who} can then add and delete users, set their passwords, see the activity of everybody,
+        and close the site for maintenance.
+      </p>
+      <div className={frame.buttons}>
+        <Button variant="default" data-autofocus onClick={onClose}>Cancel</Button>
+        <Button loading={busy} onClick={onConfirm}>Make administrator</Button>
+      </div>
+    </>
+  );
+}
+
+type AddField = 'name' | 'email' | 'password' | 'again';
 
 /** Which field the server means. */
 function fieldOf(text: string): AddField {
@@ -36,12 +57,14 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
   const [admin, setAdmin] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<{ field: AddField; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const errorOf = (field: AddField) => error?.field === field && error.text;
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) {
       setError({ field: 'name', text: 'Enter a name.' });
@@ -51,27 +74,35 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
       setError({ field: 'email', text: 'Enter an email address.' });
       return;
     }
-    if (password.length < MIN_PASSWORD) {
-      setError({ field: 'password', text: TOO_SHORT });
+    const problem = problemWith(password, again);
+    if (problem) {
+      setError(problem);
       return;
     }
-    setBusy(true);
     setError(null);
+    if (admin) setAsking(true);
+    else void add();
+  }
+
+  async function add() {
+    setBusy(true);
     try {
       onAdded(await addUser({ name, email, password, admin }));
       setName('');
       setEmail('');
       setPassword('');
+      setAgain('');
       setAdmin(false);
     } catch (reason) {
       const text = textOf(reason);
       setError({ field: fieldOf(text), text });
     }
     setBusy(false);
+    setAsking(false);
   }
 
   return (
-    <form className={classes.form} onSubmit={(event) => void submit(event)} noValidate>
+    <form className={classes.form} onSubmit={submit} noValidate>
       <TextInput
         label="Name"
         description="Several users can have the same one"
@@ -99,6 +130,14 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
         error={errorOf('password')}
         onChange={(event) => setPassword(event.currentTarget.value)}
       />
+      <PasswordInput
+        label="Confirm password"
+        description="Type the same one again"
+        autoComplete="new-password"
+        value={again}
+        error={errorOf('again')}
+        onChange={(event) => setAgain(event.currentTarget.value)}
+      />
       <div className={classes.finish}>
         <Checkbox
           label="Administrator"
@@ -107,6 +146,20 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
         />
         <Button type="submit" loading={busy}>Add user</Button>
       </div>
+      <Window
+        opened={asking}
+        onClose={() => setAsking(false)}
+        title={asking && `Add ${name.trim()} as an administrator?`}
+      >
+        {asking && (
+          <ConfirmAdmin
+            who={`${name.trim()} (${email.trim()})`}
+            busy={busy}
+            onConfirm={() => void add()}
+            onClose={() => setAsking(false)}
+          />
+        )}
+      </Window>
     </form>
   );
 }
@@ -156,13 +209,16 @@ function AddEmail({ user, onAdded, onClose }: {
 
 function NewPassword({ user, onClose }: { user: User; onClose: () => void }) {
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [again, setAgain] = useState('');
+  const [error, setError] = useState<{ field: 'password' | 'again'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const errorOf = (field: 'password' | 'again') => error?.field === field && error.text;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (password.length < MIN_PASSWORD) {
-      setError(TOO_SHORT);
+    const problem = problemWith(password, again);
+    if (problem) {
+      setError(problem);
       return;
     }
     setBusy(true);
@@ -171,7 +227,7 @@ function NewPassword({ user, onClose }: { user: User; onClose: () => void }) {
       notifications.show({ message: `${user.name} has a new password.` });
       onClose();
     } catch (reason) {
-      setError(textOf(reason));
+      setError({ field: 'password', text: textOf(reason) });
       setBusy(false);
     }
   }
@@ -184,8 +240,16 @@ function NewPassword({ user, onClose }: { user: User; onClose: () => void }) {
         autoComplete="new-password"
         data-autofocus
         value={password}
-        error={error}
+        error={errorOf('password')}
         onChange={(event) => setPassword(event.currentTarget.value)}
+      />
+      <PasswordInput
+        mt="md"
+        label="Confirm password"
+        autoComplete="new-password"
+        value={again}
+        error={errorOf('again')}
+        onChange={(event) => setAgain(event.currentTarget.value)}
       />
       <div className={frame.buttons}>
         <Button variant="default" onClick={onClose}>Cancel</Button>
@@ -224,6 +288,29 @@ function DeleteUser({ user, onDeleted, onClose }: {
         <Button color="red" loading={busy} onClick={() => void remove()}>Delete user</Button>
       </div>
     </>
+  );
+}
+
+function MakeAdmin({ user, onConfirm, onClose }: {
+  user: User;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  async function confirm() {
+    setBusy(true);
+    await onConfirm();
+    onClose();
+  }
+
+  return (
+    <ConfirmAdmin
+      who={user.email ? `${user.name} (${user.email})` : user.name}
+      busy={busy}
+      onConfirm={() => void confirm()}
+      onClose={onClose}
+    />
   );
 }
 
@@ -298,13 +385,14 @@ function fits(user: User, typed: string) {
 }
 
 interface Dialog {
-  kind: 'password' | 'email' | 'delete';
+  kind: 'password' | 'email' | 'admin' | 'delete';
   user: User;
 }
 
 const TITLES: Record<Dialog['kind'], (name: string) => string> = {
   password: (name) => `New password for ${name}`,
   email: (name) => `Email address of ${name}`,
+  admin: (name) => `Make ${name} an administrator?`,
   delete: (name) => `Delete ${name}?`,
 };
 
@@ -441,7 +529,11 @@ export function UsersView() {
                           data={ROLES}
                           value={user.admin ? 'admin' : 'user'}
                           allowDeselect={false}
-                          onChange={(role) => void changeRole(user, role === 'admin')}
+                          onChange={(role) =>
+                            role === 'admin'
+                              ? setDialog({ kind: 'admin', user })
+                              : void changeRole(user, false)
+                          }
                         />
                       )}
                     </td>
@@ -516,6 +608,13 @@ export function UsersView() {
               show(user);
               if (user.id === me) useSession.setState({ email: user.email });
             }}
+          />
+        )}
+        {dialog?.kind === 'admin' && (
+          <MakeAdmin
+            user={dialog.user}
+            onClose={close}
+            onConfirm={() => changeRole(dialog.user, true)}
           />
         )}
         {dialog?.kind === 'delete' && (

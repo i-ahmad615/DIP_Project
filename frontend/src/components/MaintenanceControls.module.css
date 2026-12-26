@@ -23,6 +23,25 @@
   margin-left: auto;
 }
 
+.switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.switch p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.switch p + p {
+  margin-top: 5px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 17px;
+}
+
 /* The usual gray is hard to see on glass. */
 .input:not(:checked) ~ .track {
   border-color: var(--ink-soft);

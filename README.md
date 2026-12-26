@@ -86,11 +86,12 @@ time.
 - The profile icon at the right end of the header opens a menu with **My profile**. There
   people change their name or password, or delete their account. A new password and the
   deletion need the current password. The only administrator cannot be deleted.
+- Wherever a password is chosen, it has to be typed twice, and both have to match.
 - Administrators see the page **Users**. There they add people with a name, an email
   address, and a password, choose who else is an administrator, set new passwords, and
-  delete accounts. The list has pages, and a search by name or email address. The button next
-  to **Role** puts the administrators, the users with an LGU email address, or the other
-  users first.
+  delete accounts. A small window asks before somebody becomes an administrator. The list
+  has pages, and a search by name or email address. The button next to **Role** puts the
+  administrators, the users with an LGU email address, or the other users first.
 - Administrators also see the page **Activity**: who logged in or out, wrong passwords,
   sign-ups, changes to accounts, and which techniques were applied to images, with the time,
   the network address, and the browser. Names of files and typed passwords are not written

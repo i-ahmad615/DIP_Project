@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { linkTo } from '../address';
 import { askForCode, confirmCode, signIn } from '../api/client';
 import { loadApplication } from '../loadApplication';
-import { MIN_PASSWORD, PASSWORD_RULE, TOO_SHORT } from '../passwords';
+import { PASSWORD_RULE, problemWith } from '../passwords';
 import { percent } from '../progress';
 import { proveHuman, type Proof } from '../robot';
 import type { SentCode } from '../sentCode';
@@ -21,7 +21,9 @@ const CODE_LENGTH = 6;
 /** Seconds until another code can be asked for. */
 const PAUSE = 60;
 
-type Errors = Partial<Record<'name' | 'email' | 'code' | 'password' | 'robot' | 'all', string>>;
+type Errors = Partial<
+  Record<'name' | 'email' | 'code' | 'password' | 'again' | 'robot' | 'all', string>
+>;
 
 /** Checks the fields first, and then shows what the server says. */
 function useForm(check: () => Errors, work: () => Promise<void>) {
@@ -365,12 +367,16 @@ export function CodeForm({ sent, onSent, onDone }: {
   const { purpose, ticket, name, email, time } = sent;
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
   const wait = useWait(time);
   const { errors, busy, run, submit } = useForm(
-    () => ({
-      ...(code.length < CODE_LENGTH && { code: `Enter the ${CODE_LENGTH} digits of the code.` }),
-      ...(password.length < MIN_PASSWORD && { password: TOO_SHORT }),
-    }),
+    () => {
+      const problem = problemWith(password, again);
+      return {
+        ...(code.length < CODE_LENGTH && { code: `Enter the ${CODE_LENGTH} digits of the code.` }),
+        ...(problem && { [problem.field]: problem.text }),
+      };
+    },
     async () => {
       const user = await confirmCode(purpose, { ticket, code, password });
       onDone();
@@ -378,7 +384,7 @@ export function CodeForm({ sent, onSent, onDone }: {
     },
   );
 
-  const again = () =>
+  const sendAgain = () =>
     run(async () => {
       const proof = await proveHuman();
       const answer = await askForCode(purpose, { name, email, proof });
@@ -419,6 +425,14 @@ export function CodeForm({ sent, onSent, onDone }: {
         error={errors.password}
         onChange={(event) => setPassword(event.currentTarget.value)}
       />
+      <PasswordField
+        label="Confirm password"
+        name="confirm-password"
+        autoComplete="new-password"
+        value={again}
+        error={errors.again}
+        onChange={(event) => setAgain(event.currentTarget.value)}
+      />
       <Problem text={errors.all} />
       <Button type="submit" classNames={{ root: cover.submit }} loading={busy}>
         {purpose === 'signup' ? 'Create account' : 'Save password'}
@@ -426,7 +440,7 @@ export function CodeForm({ sent, onSent, onDone }: {
       <UnstyledButton
         className={classes.again}
         disabled={wait > 0 || busy}
-        onClick={() => void again()}
+        onClick={() => void sendAgain()}
       >
         {wait > 0 ? `Send a new code in ${wait} s` : 'Send a new code'}
       </UnstyledButton>

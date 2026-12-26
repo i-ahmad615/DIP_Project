@@ -3,12 +3,11 @@ import { notifications } from '@mantine/notifications';
 import { useState, type FormEvent } from 'react';
 import { changeOwnName, changeOwnPassword, deleteOwnAccount } from '../api/client';
 import { textOf } from '../api/errors';
-import { MIN_PASSWORD, TOO_SHORT } from '../passwords';
+import { MIN_PASSWORD, problemWith } from '../passwords';
 import { endSession, useSession } from '../session';
 import classes from './ProfileView.module.css';
 import { Window } from './Window';
 import frame from './Window.module.css';
-
 
 /** Sends a form, and keeps what is wrong with one of its fields. */
 function useSending<Field extends string>() {
@@ -65,7 +64,8 @@ function PasswordForm() {
   const email = useSession((state) => state.email);
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
-  const { busy, send, setError, errorOf } = useSending<'current' | 'password'>();
+  const [again, setAgain] = useState('');
+  const { busy, send, setError, errorOf } = useSending<'current' | 'password' | 'again'>();
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -73,14 +73,16 @@ function PasswordForm() {
       setError({ field: 'current', text: 'Enter your current password.' });
       return;
     }
-    if (password.length < MIN_PASSWORD) {
-      setError({ field: 'password', text: TOO_SHORT });
+    const problem = problemWith(password, again);
+    if (problem) {
+      setError(problem);
       return;
     }
     void send(async () => {
       await changeOwnPassword(current, password);
       setCurrent('');
       setPassword('');
+      setAgain('');
       notifications.show({ message: 'Your password was changed.' });
     }, (text) => (/^a password/i.test(text) ? 'password' : 'current'));
   }
@@ -103,6 +105,13 @@ function PasswordForm() {
         value={password}
         error={errorOf('password')}
         onChange={(event) => setPassword(event.currentTarget.value)}
+      />
+      <PasswordInput
+        label="Confirm password"
+        autoComplete="new-password"
+        value={again}
+        error={errorOf('again')}
+        onChange={(event) => setAgain(event.currentTarget.value)}
       />
       <Button type="submit" loading={busy}>Change password</Button>
     </form>
