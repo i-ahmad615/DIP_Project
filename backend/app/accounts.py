@@ -1,8 +1,8 @@
 """Accounts: who can sign in, and who can manage the others.
 
-People sign in with their email address of the university. Their name is only shown, so
-several people can have the same one. Students sign up on their own, and administrators
-can add accounts on the page "Users".
+People sign in with their email address. Their name is only shown, so several people can
+have the same one. Everybody can sign up on their own, and administrators can add accounts
+on the page "Users".
 
 The first account has no email address. Somebody signs in to it as "admin", with the
 password from the environment variable ``ADMIN_PASSWORD``.
@@ -38,10 +38,13 @@ USUAL_AGE = 10 * 60
 RECENT_AGE = 2
 
 SHORTEST_NAME, LONGEST_NAME = 2, 60
-EMAIL_DOMAIN = "lgu.edu.pk"
-# Without "+", because one person could sign up many times with name+1, name+2, and so on.
+# Of every provider. Only one address, and nothing that means something else in an email.
+# Without "+", because name+1, name+2, and so on belong to the same person, who could then
+# sign up many times. Strangers could also fill the mailbox of somebody with codes.
 EMAIL = re.compile(
-    rf"[a-z0-9][a-z0-9._%-]{{0,63}}@(?:[a-z0-9-]{{1,63}}\.)*{re.escape(EMAIL_DOMAIN)}"
+    r"(?=.{1,200}\Z)(?=[^@]{1,64}@)"
+    r"[a-z0-9_][a-z0-9_%'-]*(?:\.[a-z0-9_%'-]+)*"
+    r"@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})"
 )
 
 # The free plan allows 2,000 saves of the online file a month. After that, nobody could
@@ -119,9 +122,11 @@ def usual_email(email: str) -> str:
 
 def check_email(email: str) -> str:
     email = usual_email(email)
-    if not EMAIL.fullmatch(email):
-        raise AccountError(f"Use an LGU email address, which ends in {EMAIL_DOMAIN}.")
-    return email
+    if EMAIL.fullmatch(email):
+        return email
+    if EMAIL.fullmatch(re.sub(r"\+[^@]*", "", email)):
+        raise AccountError("Leave out the “+” in your email address, and what follows it.")
+    raise AccountError("Enter a complete email address, such as name@example.com.")
 
 
 def check_name(name: str) -> str:
@@ -189,7 +194,7 @@ def _set(connection: sqlite3.Connection, name: str, value: str) -> None:
 
 
 def _count_save(connection: sqlite3.Connection) -> None:
-    """Refuses when students have used up their part of the saves."""
+    """Refuses when people without an administrator have used up their part of the saves."""
     now = time.time()
     left, counted = map(float, (_setting(connection, "saves") or f"{SAVES_AT_ONCE} 0").split())
     left = min(SAVES_AT_ONCE, left + (now - counted) / (24 * 60 * 60) * SAVES_A_DAY)

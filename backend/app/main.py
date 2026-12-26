@@ -472,7 +472,7 @@ def sign_in(request: Request, response: Response, details: SignIn) -> dict:
         _note(request, "failed", people.known_as(email))
         text = "The email address or password is not correct."
         if "@" not in email:
-            text += " Log in with your LGU email address."
+            text += " Log in with your email address."
         raise HTTPException(403, text)
     attempts.passed(_address(request), email)
     _require_open(user)

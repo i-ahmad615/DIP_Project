@@ -89,7 +89,7 @@ def test_sign_in_and_out(server):
     text = "The email address or password is not correct."
     assert sign_in(server, "nobody@lgu.edu.pk").json()["detail"] == text
     # A hint for people who type something else, and the same one for "admin".
-    assert wrong.json()["detail"] == f"{text} Log in with your LGU email address."
+    assert wrong.json()["detail"] == f"{text} Log in with your email address."
     for name in "", "Fa-23/BSCS/085":
         answer = server.post("/api/session", json={"email": name, "password": "wrong"})
         assert answer.json() == wrong.json()
@@ -247,7 +247,7 @@ def test_the_first_administrator_can_get_an_email_address(server, accounts, tmp_
     admin = sign_in(server).json()
     path = f"/api/users/{admin['id']}"
     add(server, "Sara Khan")
-    for email in "sara@gmail.com", "", "sara.khan@lgu.edu.pk":
+    for email in "sara@gmail", "", "sara.khan@lgu.edu.pk":
         assert server.patch(path, json={"email": email}).status_code in (409, 422)
     assert server.patch(path, json={"email": " Boss@LGU.edu.pk"}).json()["email"] == "boss@lgu.edu.pk"
     assert server.patch(path, json={"email": "x@lgu.edu.pk"}).status_code == 409
@@ -327,12 +327,19 @@ def test_names_of_all_languages_are_fine(server, name):
     assert add(server, name, email="student@lgu.edu.pk").json()["name"] == name
 
 
-@pytest.mark.parametrize("email", ["", "student", "student@gmail.com", "a b@lgu.edu.pk", "x+1@lgu.edu.pk"])
-def test_added_users_need_a_university_address(server, email):
+@pytest.mark.parametrize("email", ["", "student", "student@gmail", "a b@lgu.edu.pk", "a@b@gmail.com"])
+def test_added_users_need_a_complete_address(server, email):
     sign_in(server)
     details = {"name": "Sara", "email": email, "password": "secret 11"}
     answer = server.post("/api/users", json=details)
-    assert answer.status_code == 422 and "ends in lgu.edu.pk" in answer.json()["detail"]
+    assert answer.status_code == 422 and "complete email address" in answer.json()["detail"]
+
+
+@pytest.mark.parametrize("email", ["sara.khan@gmail.com", "o'neil@example.co.uk", "sara@lgu.edu.pk"])
+def test_users_of_all_providers_can_be_added(server, email):
+    sign_in(server)
+    assert add(server, "Sara", email=email).json()["email"] == email
+    assert sign_in(server, email.upper(), "secret 11").json()["admin"] is False
 
 
 def test_pages_from_before_an_update_are_told_to_load_again(server):

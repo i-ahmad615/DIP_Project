@@ -129,20 +129,43 @@ def test_several_people_can_have_the_same_name(server, mailbox):
 @pytest.mark.parametrize(
     "email",
     [
-        "", "student", "student@gmail.com", "student@lgu.edu.pk.example.com",
-        "student@notlgu.edu.pk", "student+2@lgu.edu.pk", "a b@lgu.edu.pk",
+        "", "student", "student@gmail", "student@localhost", "student@1.2.3.4", "a b@gmail.com",
+        "a..b@gmail.com", ".a@gmail.com", "a@-gmail.com", "a@b@gmail.com", "<x@gmail.com>",
         "x@gmail.com,student@lgu.edu.pk", "student@lgu.edu.pk\nBcc: x@gmail.com",
+        "x@gm\u0430il.com", "x" * 65 + "@gmail.com",
     ],
 )  # fmt: skip
-def test_only_university_addresses(server, mailbox, email):
+def test_only_complete_addresses(server, mailbox, email):
     refused = sign_up(server, email=email)
     assert refused.status_code == 422
-    assert "ends in lgu.edu.pk" in refused.json()["detail"]
+    assert "complete email address" in str(refused.json()["detail"])
     assert mailbox.emails == []
 
 
-def test_addresses_of_departments_are_fine(server, mailbox):
-    assert sign_up(server, email="student@cs.lgu.edu.pk").status_code == 202
+@pytest.mark.parametrize(
+    "email",
+    [
+        "sara.khan@gmail.com", "sara_1@yahoo.co.uk", "o'neil@mail.uni-example.de",
+        "123@qq.com", "x@xn--bcher-kva.example", "student@cs.lgu.edu.pk",
+    ],
+)  # fmt: skip
+def test_everybody_can_sign_up(server, mailbox, email):
+    user = join(server, mailbox, email=email.upper()).json()
+    assert mailbox.emails[0][0] == email
+    assert (user["email"], user["admin"]) == (email, False)
+    server.cookies.clear()
+    assert sign_in(server, email, "secret 11").status_code == 200
+
+    server.cookies.clear()
+    ticket = forget(server, email).json()["ticket"]
+    assert confirm(server, "reset", ticket, mailbox.code, "secret 22").status_code == 200
+
+
+def test_one_person_cannot_use_endless_spellings_of_an_address(server, mailbox):
+    for email in "sara+1@gmail.com", "student1+x@lgu.edu.pk":
+        for refused in sign_up(server, email=email), forget(server, email):
+            assert refused.status_code == 422 and "Leave out the “+”" in refused.json()["detail"]
+    assert mailbox.emails == []
 
 
 def test_mistakes_are_found_before_the_email(server, mailbox):
@@ -263,6 +286,18 @@ def test_nobody_can_fill_a_mailbox(server, mailbox):
     assert sign_up(server, "other@lgu.edu.pk").status_code == 202
 
 
+def test_dots_do_not_help_to_fill_a_mailbox_at_gmail(server, mailbox):
+    for email in "sarakhan@gmail.com", "sara.khan@gmail.com", "s.a.r.a.khan@googlemail.com":
+        assert sign_up(server, email).status_code == 202
+        # The email still goes to the address as it was typed.
+        assert mailbox.emails[-1][0] == email
+    assert sign_up(server, "sarak.han@gmail.com").status_code == 429
+    # For other providers, these are different people.
+    for email in "sarakhan@example.com", "sara.khan@example.com", "s.arakhan@example.com":
+        assert sign_up(server, email).status_code == 202
+    assert sign_up(server, "sarak.han@example.com").status_code == 202
+
+
 # Forgotten passwords
 
 
@@ -299,10 +334,10 @@ def test_nobody_learns_who_has_an_account(server, mailbox, fresh):  # noqa: F811
     assert [to for to, *_ in mailbox.emails] == [EMAIL] * 3
     refused = confirm(server, "reset", answers[2][0].json()["ticket"], "123456")
     assert "not correct" in refused.json()["detail"]
-    # What is not an address of the university cannot have an account, so that is no secret.
-    for typed in "admin", "x@gmail.com", "", "\u0000", NAME:
+    # What is not an email address cannot have an account, so that is no secret.
+    for typed in "admin", "x@gmail", "", "\u0000", NAME:
         refused = forget(server, typed)
-        assert refused.status_code == 422 and "ends in lgu.edu.pk" in refused.json()["detail"]
+        assert refused.status_code == 422 and "complete email" in refused.json()["detail"]
     # Administrators can see why somebody did not get an email.
     notes = [entry["detail"] for entry in fresh.page(1, 100, "signups")["entries"]]
     assert notes.count("There is no such account") == 6

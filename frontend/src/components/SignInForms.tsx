@@ -78,11 +78,10 @@ function Field({ label, icon, ...props }: TextInputProps & { label: string; icon
   );
 }
 
-/** Only addresses of the university can log in. */
 function EmailField(props: Omit<TextInputProps, 'label'>) {
   return (
     <Field
-      label="LGU email address"
+      label="Email address"
       icon={<IconMailFilled size={20} aria-hidden />}
       type="email"
       name="email"
@@ -131,7 +130,7 @@ function Problem({ text }: { text?: string }) {
   return <p role="alert" className={classes.error}>{text}</p>;
 }
 
-const NO_EMAIL = 'Enter your LGU email address.';
+const NO_EMAIL = 'Enter your email address.';
 
 export function LoginForm({ autoFocus, onForgot }: { autoFocus: boolean; onForgot: () => void }) {
   const { hasAccounts, maintenance, notice, idleMinutes } = useSession();
@@ -299,7 +298,7 @@ export function SignUpForm({ onSent }: { onSent: (code: SentCode) => void }) {
         onChange={(event) => setName(event.currentTarget.value)}
       />
       <EmailField
-        description="Ends in lgu.edu.pk. We will send you a code."
+        description="We will send you a code."
         value={email}
         error={errors.email}
         onChange={(event) => setEmail(event.currentTarget.value)}

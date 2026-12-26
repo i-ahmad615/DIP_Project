@@ -77,9 +77,9 @@ export ADMIN_PASSWORD=choose-a-password
 Then log in with the word `admin` and that password. The variable is only needed the first
 time.
 
-- Everybody else logs in with their email address of the university, which ends in
-  `lgu.edu.pk`, and their password. There is one account for each address. The name is only
-  shown, so several people can have the same one.
+- Everybody else logs in with their email address and their password. Addresses of all
+  providers are fine. There is one account for each address. The name is only shown, so
+  several people can have the same one.
 - Only the first administrator starts without an address and logs in with the word `admin`.
   **Add email** on the page **Users** gives that account an address, which then replaces the
   word.
@@ -89,7 +89,8 @@ time.
 - Administrators see the page **Users**. There they add people with a name, an email
   address, and a password, choose who else is an administrator, set new passwords, and
   delete accounts. The list has pages, and a search by name or email address. The button next
-  to **Role** puts the administrators or the normal users first.
+  to **Role** puts the administrators, the users with an LGU email address, or the other
+  users first.
 - Administrators also see the page **Activity**: who logged in or out, wrong passwords,
   sign-ups, changes to accounts, and which techniques were applied to images, with the time,
   the network address, and the browser. Names of files and typed passwords are not written
@@ -111,9 +112,10 @@ time.
   the next login does. Changing a password ends all sessions of that person.
 - A password needs at least 8 characters. Common ones, such as `password123`, and the own
   name or email address are refused.
-- Students can sign up on their own with their name and their email address of the
-  university. They confirm the address with a code of six digits that is sent to it, and
-  they are never administrators.
+- Everybody can sign up on their own with their name and their email address. They confirm
+  the address with a code of six digits that is sent to it, and they are never
+  administrators. An address with a `+` is refused, because it is only another way to write
+  the same one.
 - People who forgot their password can have a code sent to their email address.
 - If the password of the first administrator is forgotten, start the application with a new
   `ADMIN_PASSWORD`. The account then gets that password, and `admin` works again.

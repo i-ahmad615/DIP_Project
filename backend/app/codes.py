@@ -50,6 +50,14 @@ class EmailFailed(AccountError):
         self.why = why
 
 
+def _mailbox(email: str) -> str:
+    """Gmail delivers sara.khan@ and sarakhan@ to the same person, who is then counted once."""
+    name, _, domain = email.partition("@")
+    if domain in ("gmail.com", "googlemail.com"):
+        return f"{name.replace('.', '')}@gmail.com"
+    return email
+
+
 def _sign(key: str, purpose: str, content: str, code: str) -> str:
     text = f"{purpose} {content} {code}".encode(errors="replace")
     return hmac.new(bytes.fromhex(key), text, hashlib.sha256).hexdigest()
@@ -79,7 +87,7 @@ class Codes:
         """
         if not mail.is_set_up():
             raise AccountError("This server cannot send emails. Contact the admin.", 503)
-        person = purpose, details["email"]
+        person = purpose, _mailbox(details["email"])
         if not all(limit.take(person) for limit in self._asked):
             raise AccountError("You asked for several codes already. Try again later.", 429)
         if not all(limit.take(address) for limit in self._from_address):
@@ -92,7 +100,8 @@ class Codes:
         return code, f"{ticket}.{_seal(key, ticket)}"
 
     def _send(self, what: str, email: str, subject: str, text: str) -> None:
-        if not all(limit.take(email) for limit in self._to_person) or not self._all.take("all"):
+        person = _mailbox(email)
+        if not all(limit.take(person) for limit in self._to_person) or not self._all.take("all"):
             raise AccountError("Too many emails were sent already. Try again later.", 429)
         try:
             mail.send(email, subject, text)

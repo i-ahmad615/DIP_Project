@@ -48,7 +48,7 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
       return;
     }
     if (!email.trim()) {
-      setError({ field: 'email', text: 'Enter an LGU email address.' });
+      setError({ field: 'email', text: 'Enter an email address.' });
       return;
     }
     if (password.length < MIN_PASSWORD) {
@@ -82,8 +82,8 @@ function AddUser({ onAdded }: { onAdded: (user: User) => void }) {
         onChange={(event) => setName(event.currentTarget.value)}
       />
       <TextInput
-        label="LGU email address"
-        description="To log in. Ends in lgu.edu.pk"
+        label="Email address"
+        description="To log in"
         type="email"
         autoComplete="off"
         maxLength={200}
@@ -136,8 +136,8 @@ function AddEmail({ user, onAdded, onClose }: {
   return (
     <form onSubmit={(event) => void submit(event)} noValidate>
       <TextInput
-        label="LGU email address"
-        description="From now on, it is needed to log in. Ends in lgu.edu.pk"
+        label="Email address"
+        description="From now on, it is needed to log in"
         type="email"
         autoComplete="off"
         data-autofocus
@@ -227,10 +227,11 @@ function DeleteUser({ user, onDeleted, onClose }: {
   );
 }
 
-/** Which accounts come first. Within the same role, and without a filter, the name decides. */
+/** Which accounts come first. Within the same group, and without a filter, the name decides. */
 const ORDERS = [
   { value: 'admins', label: 'Administrators first' },
-  { value: 'users', label: 'Normal users first' },
+  { value: 'lgu', label: 'LGU email users first' },
+  { value: 'others', label: 'Other users first' },
   { value: 'none', label: 'No filter' },
 ] as const;
 
@@ -238,8 +239,21 @@ type Order = (typeof ORDERS)[number]['value'];
 
 const names = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
+/** Also the addresses of departments, such as name@cs.lgu.edu.pk. */
+const LGU = /@([^@]+\.)?lgu\.edu\.pk$/;
+
+function groupOf(user: User): Order {
+  if (user.admin) return 'admins';
+  return LGU.test(user.email ?? '') ? 'lgu' : 'others';
+}
+
 function arrange(users: User[], order: Order) {
-  const place = (user: User) => (order === 'none' ? 0 : user.admin === (order === 'admins') ? 0 : 1);
+  const place = (user: User) => {
+    const group = groupOf(user);
+    if (order === 'none' || group === order) return 0;
+    // The other normal users follow before the administrators.
+    return order !== 'admins' && group === 'admins' ? 2 : 1;
+  };
   return [...users].sort(
     (one, other) => place(one) - place(other) || names.compare(one.name, other.name) || one.id - other.id,
   );
@@ -349,7 +363,7 @@ export function UsersView() {
       <h1>Users</h1>
       <p className={classes.intro}>
         Only people with an account can log in.{' '}
-        {hasEmails && 'Students can sign up on their own with their LGU email address. '}
+        {hasEmails && 'Everybody can register on their own with their email address. '}
         Administrators can also open this page and see the activity of all users.
       </p>
       <section aria-labelledby="add-user">
