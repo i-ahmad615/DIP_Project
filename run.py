@@ -30,7 +30,7 @@ def main() -> None:
         )
 
     if not (ROOT / "backend/app/static/index.html").is_file():
-        print("The interface is not built yet. See 'Changing the interface' in README.md.")
+        print("The interface is not built yet. Run 'npm install' and 'npm run build' in frontend.")
 
     sys.path.insert(0, str(ROOT / "backend"))
     from app import catalog
