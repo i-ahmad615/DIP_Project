@@ -7,7 +7,10 @@ import sobel from '../assets/cover/sobel.webp';
 import threshold from '../assets/cover/threshold.webp';
 import classes from './CoverPicture.module.css';
 
-/** The same photo, each time processed by this application. */
+/**
+ * The same photo, each time processed by this application. To load faster, every file is empty
+ * where its band can never be. This depends on the order, WIDE, and --photo.
+ */
 const BANDS = [
   { label: 'Original', image: original },
   { label: 'Grayscale', image: grayscale },

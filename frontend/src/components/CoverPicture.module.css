@@ -16,6 +16,7 @@
 
 .picture img {
   object-fit: cover;
+  object-position: var(--photo);
   transition: clip-path 0.35s ease;
 }
 

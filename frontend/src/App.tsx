@@ -58,14 +58,17 @@ export function App() {
     return <SignIn />;
   }
   return (
-    <Suspense
-      fallback={
-        <div className={classes.message}>
-          <Loader role="status" aria-label="Loading" />
-        </div>
-      }
-    >
-      <Application />
-    </Suspense>
+    <>
+      <div className="daylight" />
+      <Suspense
+        fallback={
+          <div className={classes.message}>
+            <Loader role="status" aria-label="Loading" />
+          </div>
+        }
+      >
+        <Application />
+      </Suspense>
+    </>
   );
 }

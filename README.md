@@ -381,3 +381,6 @@ The samples come from the scikit-image data collection.
 | Cat (contrast lowered for this project) | Stefan van der Walt | CC0 |
 | Horse (converted to black and white) | Andreas Preuss | CC0 |
 | Coins | Brooklyn Museum | No known copyright restrictions |
+
+The background of the pages is a photo of the Lahore Garrison University campus. On the login page
+it is shown in six parts, and five of them were processed with this project.

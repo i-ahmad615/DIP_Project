@@ -21,6 +21,8 @@
   --night: rgb(16 24 20 / 50%);
   --night-strong: rgb(16 24 20 / 66%);
   --night-line: rgb(255 255 255 / 26%);
+  /* Which part of the campus photo stays visible on narrow screens. */
+  --photo: 70% center;
 }
 
 /* Darker than the defaults, so that hints and errors are easy to read. */
@@ -40,18 +42,17 @@ body,
 
 body {
   margin: 0;
-  background: #ece2da;
+  background: #e0e3e5;
   color: var(--ink);
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
 }
 
 /* The photo of the login page, made brighter with a gamma curve. */
-body::before {
+.daylight {
   position: fixed;
   z-index: -1;
-  background: url('./assets/cover/daylight.webp') center / cover;
-  content: '';
+  background: url('./assets/cover/daylight.webp') var(--photo) / cover;
   inset: 0;
 }
 
@@ -63,9 +64,9 @@ body::before {
   border: 1px solid var(--glass-edge);
   background:
     linear-gradient(var(--glass) 0 0),
-    url('./assets/cover/frosted.webp') center / cover fixed;
+    url('./assets/cover/frosted.webp') var(--photo) / cover fixed;
   border-radius: 18px;
-  box-shadow: 0 8px 30px rgb(58 28 12 / 16%);
+  box-shadow: 0 8px 30px rgb(22 30 44 / 16%);
 }
 
 /* Phones and tablets are fast enough, and some of them cannot fix a background in place. */
@@ -105,7 +106,7 @@ body .mantine-Notification-root {
   background: var(--glass-strong);
   backdrop-filter: blur(18px) saturate(0.85);
   border-radius: 16px;
-  box-shadow: 0 10px 34px rgb(58 28 12 / 24%);
+  box-shadow: 0 10px 34px rgb(22 30 44 / 24%);
 }
 
 body .mantine-Notification-description {
@@ -114,7 +115,7 @@ body .mantine-Notification-description {
 
 body .mantine-Tooltip-tooltip {
   background: var(--panel);
-  box-shadow: 0 3px 14px rgb(58 28 12 / 26%);
+  box-shadow: 0 3px 14px rgb(22 30 44 / 26%);
   color: var(--ink);
 }
 

@@ -41,12 +41,16 @@ export function SignIn() {
     );
   }, []);
 
-  // Gets the rest ready in the meantime, once this page is complete.
+  // Gets the rest ready in the meantime, once the pictures of this page are there.
   useEffect(() => {
-    const load = () => void loadApplication().catch(() => undefined);
-    if (document.readyState === 'complete') load();
-    else window.addEventListener('load', load, { once: true });
-    return () => window.removeEventListener('load', load);
+    let left = false;
+    const pictures = [...document.images].map((image) => image.decode().catch(() => undefined));
+    Promise.all(pictures)
+      .then(() => (left ? undefined : loadApplication()))
+      .catch(() => undefined);
+    return () => {
+      left = true;
+    };
   }, []);
 
   function remember(code: SentCode | null) {
