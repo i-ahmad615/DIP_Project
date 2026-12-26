@@ -8,7 +8,7 @@ import { useSession } from '../session';
 import { CoverCard } from './CoverCard';
 import cover from './CoverCard.module.css';
 import { LinkLine } from './LinkLine';
-import { AboutUs, ContactAdmin } from './SignInDialogs';
+import { ContactAdmin } from './SignInDialogs';
 import { CodeForm, ForgotForm, LoginForm, SignUpForm } from './SignInForms';
 import classes from './SignIn.module.css';
 
@@ -18,9 +18,8 @@ export function SignIn() {
   const page = useAddress((state) => state.page);
   const [sent, setSent] = useState(readSent);
   const [moved, setMoved] = useState(false);
-  const [dialog, setDialog] = useState<'about' | 'contact' | null>(null);
-  const close = () => setDialog(null);
-  const contact = () => setDialog('contact');
+  const [contacting, setContacting] = useState(false);
+  const contact = () => setContacting(true);
   const canSignUp = hasAccounts && hasEmails && !maintenance;
   const step =
     sent && page === pageOf(sent) ? 'code'
@@ -125,11 +124,8 @@ export function SignIn() {
             <LinkLine action="Back to login" page="login" onClick={() => go('login')} />
           </>
         )}
-
-        <LinkLine action="About us" onClick={() => setDialog('about')} />
       </CoverCard>
-      <AboutUs opened={dialog === 'about'} onClose={close} />
-      <ContactAdmin opened={dialog === 'contact'} onClose={close} />
+      <ContactAdmin opened={contacting} onClose={() => setContacting(false)} />
     </>
   );
 }

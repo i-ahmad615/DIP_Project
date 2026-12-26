@@ -63,24 +63,6 @@
   margin-bottom: 0;
 }
 
-.people {
-  border-collapse: collapse;
-  font-size: 18px;
-  line-height: 28px;
-}
-
-.people th {
-  width: 220px;
-  padding: 0 24px 6px 0;
-  font-weight: 400;
-  text-align: left;
-}
-
-.people td {
-  padding: 0 0 6px;
-  color: var(--ink-soft);
-}
-
 .techniques {
   margin: 0;
   column-gap: 36px;
@@ -121,6 +103,17 @@
 .techniques button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* As wide as the lines of the text above. */
+.developer {
+  max-width: 594px;
+  font-size: 17px;
+}
+
+.page .developer > p {
+  margin-bottom: 4px;
+  font-weight: 600;
 }
 
 @media (max-width: 700px) {

@@ -1,0 +1,73 @@
+/* The window on the login page sets its own colors, because its background is dark. */
+.contacts {
+  margin: 0;
+}
+
+.contacts > div {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 12px;
+}
+
+.contacts > div + div {
+  border-top: 1px solid var(--contact-line, var(--line));
+}
+
+.contacts dt {
+  display: flex;
+  width: 116px;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.contacts dd {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+}
+
+.contacts a {
+  color: var(--contact-link, var(--accent-ink));
+  overflow-wrap: anywhere;
+  text-decoration-color: var(--contact-underline, rgb(0 96 47 / 45%));
+  text-underline-offset: 3px;
+}
+
+.contacts a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.copy {
+  color: var(--contact-link, var(--accent-ink));
+}
+
+.copy:hover {
+  background: var(--contact-hover, rgb(0 96 47 / 10%));
+}
+
+@media (max-width: 480px) {
+  /* The value goes below its label, so that addresses fit on one line. */
+  .contacts > div {
+    display: block;
+    padding: 7px 0;
+  }
+
+  .contacts dt {
+    width: auto;
+    font-size: 15px;
+  }
+
+  .contacts dd {
+    min-height: 26px;
+    margin-left: 32px;
+  }
+
+  .copy {
+    margin: -14px 0 -6px;
+  }
+}

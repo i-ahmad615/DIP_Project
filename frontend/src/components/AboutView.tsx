@@ -1,7 +1,8 @@
 import crest from '../assets/crest.webp';
-import { INSTRUCTORS, MEMBERS, PROJECT } from '../project';
+import { ADMIN, PROJECT } from '../project';
 import { useStore } from '../store';
 import classes from './AboutView.module.css';
+import { ContactList, EMAIL, PROFILES } from './ContactList';
 import { useGroups } from './TechniqueNav';
 
 export function AboutView() {
@@ -29,9 +30,10 @@ export function AboutView() {
         <h2>About the project</h2>
         <div>
           <p>
-            This application was made as the term project for the course {PROJECT.course} at{' '}
-            {PROJECT.university}. It applies {count} techniques to any photo and shows the result
-            next to the original, with the histogram and the measurements of both.
+            This application was created for educational purposes to provide practical, hands-on
+            examples of how digital images are processed. It applies {count} image processing
+            techniques to any photo and displays the processed result alongside the original,
+            complete with their histograms and quantitative measurements for easy comparison.
           </p>
           <p>
             It is also meant for teaching. The page <em>How it works</em> takes a single pixel of a
@@ -39,34 +41,6 @@ export function AboutView() {
             technique really used.
           </p>
         </div>
-      </section>
-
-      <section>
-        <h2>Group members</h2>
-        <table className={classes.people}>
-          <tbody>
-            {MEMBERS.map(({ name, roll }) => (
-              <tr key={roll}>
-                <th scope="row">{name}</th>
-                <td className="tabular">{roll}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section>
-        <h2>Instructors</h2>
-        <table className={classes.people}>
-          <tbody>
-            {INSTRUCTORS.map(({ name, part }) => (
-              <tr key={name}>
-                <th scope="row">{name}</th>
-                <td>{part}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </section>
 
       <section>
@@ -91,6 +65,14 @@ export function AboutView() {
             </div>
           ))}
         </dl>
+      </section>
+
+      <section>
+        <h2>About the developer</h2>
+        <div className={classes.developer}>
+          <p>{ADMIN.name}</p>
+          <ContactList contacts={[EMAIL, ...PROFILES]} />
+        </div>
       </section>
     </article>
   );

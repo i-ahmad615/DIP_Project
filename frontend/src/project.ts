@@ -1,4 +1,4 @@
-/** Who made this project, and for which course. */
+/** What this project is, and for which course. */
 export const PROJECT = {
   title: 'Digital Image Enhancement and Analysis System',
   university: 'Lahore Garrison University',
@@ -7,20 +7,7 @@ export const PROJECT = {
   class: 'BSCS, 7th semester, Section C',
 };
 
-export const MEMBERS = [
-  { name: 'Ahmad Sharjeel', roll: 'Fa-23/BSCS/085' },
-  { name: 'Nauman Sajjad', roll: 'Fa-23/BSCS/086' },
-  { name: 'Wardah Fatima', roll: 'Fa-23/BSCS/100' },
-  { name: 'Areej Zahra', roll: 'Fa-23/BSCS/110' },
-  { name: 'Mahwish Abid', roll: 'Fa-23/BSCS/114' },
-];
-
-export const INSTRUCTORS = [
-  { name: 'Mr. Rizwan Rasheed', part: 'Lab' },
-  { name: 'Aisha Riaz', part: 'Theory' },
-];
-
-/** Who helps when somebody cannot log in. */
+/** Who developed this project, and helps when somebody cannot log in. */
 export const ADMIN = {
   name: 'Ahmad Sharjeel',
   email: 'ahmadsharjeel615@gmail.com',
