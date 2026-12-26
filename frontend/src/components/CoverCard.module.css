@@ -37,9 +37,11 @@
 
 .project p {
   margin: 0;
-  font-size: 22px;
+  /* Always on one line: smaller on phones, where the crest and the edges leave 100vw - 160px. */
+  font-size: min(22px, (100vw - 160px) / 10.8);
   font-weight: 600;
   line-height: 26px;
+  white-space: nowrap;
 }
 
 .card h1 {
@@ -127,10 +129,5 @@
 @media (max-width: 480px) {
   .card {
     padding: 22px 22px 24px;
-  }
-
-  /* So that the name stays on one line. */
-  .project p {
-    font-size: 20px;
   }
 }
