@@ -3,8 +3,8 @@
   display: grid;
   min-height: 100dvh;
   box-sizing: border-box;
-  /* The names of the techniques are at the top. */
-  padding: 52px 16px 24px;
+  /* The names of the techniques are at the bottom. */
+  padding: 24px 16px 52px;
   background: #14191f;
   place-items: center;
 }
@@ -122,7 +122,7 @@
 /* Without the names. */
 @media (max-width: 760px) {
   .page {
-    padding-top: 24px;
+    padding-bottom: 24px;
   }
 }
 
