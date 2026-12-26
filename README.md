@@ -387,4 +387,6 @@ The samples come from the scikit-image data collection.
 | Coins | Brooklyn Museum | No known copyright restrictions |
 
 The background of the pages is a photo of the Lahore Garrison University campus. On the login page
-it is shown in six parts, and five of them were processed with this project.
+it is shown in six parts, and five of them were processed with this project. A click on a part
+fills the whole page with it, until the next click. The complete pictures for that are in
+`frontend/src/assets/cover/whole`, and are only loaded when they are needed.

@@ -14,20 +14,41 @@
   inset: 0;
 }
 
+.picture {
+  isolation: isolate;
+}
+
 .picture img {
   object-fit: cover;
   object-position: var(--photo);
   transition: clip-path 0.35s ease;
 }
 
+/* The complete picture of a band, in front of the band. It stays in front until it is small again. */
+.picture .whole {
+  transition:
+    clip-path 0.35s ease,
+    z-index 0s 0.35s;
+}
+
+.picture .whole[data-open] {
+  z-index: 1;
+  clip-path: inset(0);
+  transition: clip-path 0.45s ease;
+}
+
 .targets {
+  z-index: 2;
   display: grid;
+  cursor: pointer;
   transition: grid-template-columns 0.35s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* A little darker, so that the card in front stands out. */
 .picture::after {
   position: absolute;
+  z-index: 2;
   background: rgb(8 14 11 / 22%);
   content: '';
   inset: 0;
@@ -53,11 +74,17 @@
   min-width: 0;
   padding: 0 6px;
   text-overflow: ellipsis;
+  transition: opacity 0.2s;
   white-space: nowrap;
 }
 
 .captions span[data-active] {
   font-weight: 700;
+}
+
+.captions span[data-hidden] {
+  padding: 0;
+  opacity: 0;
 }
 
 @media (max-width: 760px) {
@@ -68,8 +95,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .picture img,
+  .picture .whole,
+  .picture .whole[data-open],
   .targets,
-  .captions {
+  .captions,
+  .captions span {
     transition: none;
   }
 }
