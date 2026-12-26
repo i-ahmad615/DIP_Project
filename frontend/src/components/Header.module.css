@@ -7,26 +7,14 @@
   padding: 0 12px;
 }
 
-/* When there is no room, first the title gets two lines, and then the user is cut off. */
 .name {
-  flex: 0 1000 auto;
-  margin-left: 12px;
-}
-
-.name p {
-  margin: 0;
-  color: var(--accent-ink);
-  font-size: 14px;
+  flex: none;
+  margin: 0 0 0 12px;
+  /* Smaller only on very small phones, where 100vw - 145px are left for it. */
+  font-size: min(18px, (100vw - 145px) / 10.6);
   font-weight: 600;
-  line-height: 18px;
-}
-
-.name h1 {
-  margin: 0;
-  min-width: 232px;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 23px;
+  line-height: 24px;
+  white-space: nowrap;
 }
 
 .views {
@@ -92,27 +80,8 @@
   line-height: 18px;
 }
 
-@media (max-width: 1240px) {
-  .name {
-    flex: none;
-  }
-
-  .name h1 {
-    display: none;
-  }
-
-  .name p {
-    max-width: 8em;
-    font-size: 15px;
-  }
-
-  .views {
-    margin-left: 16px;
-  }
-}
-
 /* The views get a line of their own. */
-@media (max-width: 1180px) {
+@media (max-width: 1210px) {
   .header {
     flex-wrap: wrap;
     padding: 10px 12px;
@@ -121,18 +90,6 @@
 
   .name {
     flex: 1;
-  }
-
-  .name h1 {
-    display: block;
-    min-width: 0;
-    font-size: 16px;
-    line-height: 20px;
-  }
-
-  .name p {
-    max-width: none;
-    font-size: 13px;
   }
 
   .views {

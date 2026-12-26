@@ -64,11 +64,8 @@ export function Header({ entry }: { entry: Entry | null }) {
 
   return (
     <header className={`${classes.header} glass`}>
-      <img src={crest} alt="" width={44} height={44} />
-      <div className={classes.name}>
-        <p>{PROJECT.university}</p>
-        <h1>{PROJECT.shortTitle}</h1>
-      </div>
+      <img src={crest} alt={`Crest of ${PROJECT.university}`} width={44} height={44} />
+      <h1 className={classes.name}>{PROJECT.course}</h1>
       <nav className={classes.views} aria-label="Views">
         {(admin ? ADMIN_VIEWS : VIEWS).map((view) => (
           <a

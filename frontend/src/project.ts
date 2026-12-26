@@ -1,7 +1,6 @@
 /** Who made this project, and for which course. */
 export const PROJECT = {
   title: 'Digital Image Enhancement and Analysis System',
-  shortTitle: 'Digital Image Enhancement and Analysis',
   university: 'Lahore Garrison University',
   department: 'Department of Computer Sciences',
   course: 'Digital Image Processing',

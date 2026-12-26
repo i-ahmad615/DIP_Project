@@ -49,7 +49,7 @@ export function App() {
   const isLogin = asksLogin && !signedIn;
   const title = page === null ? 'Page not found' : closed && !isLogin ? 'Under maintenance' : titleOf(page);
   useEffect(() => {
-    document.title = `${title} | ${PROJECT.shortTitle}`;
+    document.title = `${title} | ${PROJECT.course}`;
   }, [title]);
 
   if (!signedIn) {
