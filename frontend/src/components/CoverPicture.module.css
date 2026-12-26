@@ -58,11 +58,11 @@
 .captions {
   position: absolute;
   display: grid;
-  padding: 12px 0 26px;
-  background: linear-gradient(rgb(0 0 0 / 72%) 45%, transparent);
+  padding: 26px 0 12px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 72%) 55%);
   color: #fff;
   font-size: 15px;
-  inset: 0 0 auto;
+  inset: auto 0 0;
   line-height: 18px;
   pointer-events: none;
   text-align: center;
