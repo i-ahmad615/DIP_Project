@@ -12,10 +12,7 @@ export function CoverCard({ children }: { children: ReactNode }) {
       <div className={classes.card}>
         <header className={classes.project}>
           <img src={crest} alt="Crest of Lahore Garrison University" width={68} height={68} />
-          <p>
-            {PROJECT.university}
-            <strong>{PROJECT.title}</strong>
-          </p>
+          <p>{PROJECT.course}</p>
         </header>
         {children}
       </div>

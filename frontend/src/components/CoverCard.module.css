@@ -37,16 +37,9 @@
 
 .project p {
   margin: 0;
-  font-size: 15px;
-  line-height: 20px;
-}
-
-.project strong {
-  display: block;
-  margin-top: 1px;
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 26px;
 }
 
 .card h1 {
@@ -134,5 +127,10 @@
 @media (max-width: 480px) {
   .card {
     padding: 22px 22px 24px;
+  }
+
+  /* So that the name stays on one line. */
+  .project p {
+    font-size: 20px;
   }
 }
